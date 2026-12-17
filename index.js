@@ -12,6 +12,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import operatorRoutes from "./routes/operatorRoutes.js";
 import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
+import publicRoutes from "./routes/publicRoutes.js";
 
 dotenv.config();
 
@@ -62,6 +63,9 @@ app.get("/api/protected", verifyToken, (req, res) => {
     user: req.user,
   });
 });
+
+// Public routes
+app.use("/api/public", publicRoutes);
 
 // Customer routes
 app.use("/api/customer", customerRoutes);
