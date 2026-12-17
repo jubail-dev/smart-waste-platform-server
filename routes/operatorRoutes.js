@@ -4,6 +4,7 @@ import verifyToken from "../middlewares/verifyToken.js";
 import verifyRole from "../middlewares/verifyRole.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
+import RecyclingCenter from "../models/RecyclingCenter.js";
 
 const router = express.Router();
 router.use(verifyToken, verifyRole("OPERATOR"));
@@ -330,6 +331,21 @@ router.patch("/requests/:id/finalize-fee", async (req, res) => {
 });
 
  
+
+// List active recycling centers for the operator's recycling form.
+router.get("/recycling-centers", async (req, res) => {
+  try {
+    const centers = await RecyclingCenter.find({ isActive: true })
+      .select("centerName cityOrDistrict address")
+      .sort({ centerName: 1 })
+      .lean();
+    return res.status(200).json({ success: true, data: centers });
+  } catch (error) {
+    console.error("Operator recycling centers error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load active recycling centers." });
+  }
+});
+
 // List paid collection requests assigned to the current operator for recycling.
 router.get("/recycling/requests", async (req, res) => {
   try {
