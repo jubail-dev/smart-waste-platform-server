@@ -5,7 +5,8 @@ import WasteCategory from "../models/WasteCategory.js";
 
 const router = express.Router();
 
-const MAX_MESSAGE_LENGTH = 1200;
+const MAX_USER_MESSAGE_LENGTH = 1200;
+const MAX_ASSISTANT_MESSAGE_LENGTH = 6000;
 const MAX_HISTORY_LENGTH = 12;
 
 const SYSTEM_INSTRUCTION = `You are EcoMate, the Smart Waste Collection & Recycling Platform's friendly waste-management assistant.
@@ -56,11 +57,12 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
         !["user", "assistant"].includes(message.role) ||
         typeof message.content !== "string" ||
         !message.content.trim() ||
-        message.content.length > MAX_MESSAGE_LENGTH
+        (message.role === "user" && message.content.length > MAX_USER_MESSAGE_LENGTH) ||
+        (message.role === "assistant" && message.content.length > MAX_ASSISTANT_MESSAGE_LENGTH)
       ) {
         return res.status(400).json({
           success: false,
-          message: "Each message must contain valid text of up to 1,200 characters.",
+          message: "User messages must be up to 1,200 characters and assistant replies must be up to 6,000 characters.",
         });
       }
 
