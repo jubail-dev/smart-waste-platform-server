@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
 import verifyToken from "./middlewares/verifyToken.js";
+import customerRoutes from "./routes/customerRoutes.js";
 
 dotenv.config();
 
@@ -53,6 +54,9 @@ app.get("/api/protected", verifyToken, (req, res) => {
     user: req.user,
   });
 });
+
+// Customer routes
+app.use("/api/customer", customerRoutes);
 
 // Connect to MongoDB and start server
 const startServer = async () => {
