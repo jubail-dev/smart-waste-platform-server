@@ -15,7 +15,7 @@ const verifyRole = (...allowedRoles) => {
 
       const user = await userCollection.findOne(
         { email: req.user.email },
-        { projection: { role: 1 } }
+        { projection: { role: 1, isActive: 1 } }
       );
 
       if (!user) {
