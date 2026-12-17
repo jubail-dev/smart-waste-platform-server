@@ -96,7 +96,7 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
     const customerId = req.user.id;
     const customerObjectId = new mongoose.Types.ObjectId(customerId);
 
-    const [customer, customerRequests, customerPayments] = await Promise.all([
+    const [customer, totalRequestCount, customerRequests, customerPayments] = await Promise.all([
       mongoose.connection.collection("user").findOne(
         { _id: customerObjectId, role: "CUSTOMER" },
         {
@@ -110,6 +110,7 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
           },
         }
       ),
+      CollectionRequest.countDocuments({ customer: customerId }),
       CollectionRequest.find({ customer: customerId })
         .sort({ createdAt: -1 })
         .limit(30)
@@ -154,7 +155,8 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
         lastUpdatedAt: customer.updatedAt || null,
       },
       requestSummary: {
-        totalRequests: customerRequests.length,
+        totalRequests: totalRequestCount,
+        includedRequestDetails: customerRequests.length,
         note: "Request details below include the 30 most recent requests.",
       },
       requests: customerRequests,
