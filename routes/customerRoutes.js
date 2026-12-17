@@ -12,6 +12,9 @@ import RecyclingRecord from "../models/RecyclingRecord.js";
 
 const router = express.Router();
 
+// Every endpoint in this router is reserved for authenticated Customers.
+router.use(verifyToken, verifyRole("CUSTOMER"));
+
 const REQUEST_STATUSES = [
   "REQUESTED",
   "APPROVED",
@@ -25,7 +28,7 @@ const REQUEST_STATUSES = [
 ];
 
 // Customer Dashboard Overview
-router.get("/dashboard", verifyToken, async (req, res) => {
+router.get("/dashboard", async (req, res) => {
   try {
     const customerId = req.user.id;
 
@@ -151,7 +154,7 @@ router.get("/dashboard", verifyToken, async (req, res) => {
 });
 
 // Get Active Waste Categories
-router.get("/waste-categories", verifyToken, async (req, res) => {
+router.get("/waste-categories", async (req, res) => {
   try {
     const categories = await WasteCategory.find({ isActive: true })
       .select("name description image pricePerKg")
@@ -174,7 +177,7 @@ router.get("/waste-categories", verifyToken, async (req, res) => {
 });
 
 // Get Active Collection Areas
-router.get("/collection-areas", verifyToken, async (req, res) => {
+router.get("/collection-areas", async (req, res) => {
   try {
     const areas = await CollectionArea.find({ isActive: true })
       .select("areaName cityOrDistrict description")
@@ -197,7 +200,7 @@ router.get("/collection-areas", verifyToken, async (req, res) => {
 });
 
 // Customer profile: expose only the authenticated customer's own account details.
-router.get("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.get("/profile", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.user.id)) {
       return res.status(401).json({ success: false, message: "Invalid customer account." });
@@ -231,7 +234,7 @@ router.get("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) => 
 });
 
 // Customers can update their own name and phone number. Email and role remain protected.
-router.patch("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.patch("/profile", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.user.id)) {
       return res.status(401).json({ success: false, message: "Invalid customer account." });
@@ -281,7 +284,7 @@ router.patch("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) =
 });
 
 // Get payment history for the authenticated customer.
-router.get("/payments", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.get("/payments", async (req, res) => {
   try {
     const payments = await Payment.find({ customer: req.user.id })
       .populate("collectionRequest", "requestNumber status paymentStatus")
@@ -314,7 +317,7 @@ router.get("/payments", verifyToken, verifyRole("CUSTOMER"), async (req, res) =>
 });
 
 // Get all collection requests belonging to the authenticated customer.
-router.get("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.get("/requests", async (req, res) => {
   try {
     const requests = await CollectionRequest.find({ customer: req.user.id })
       .select("requestNumber items areaName pickupAddress preferredPickupDate preferredTimeSlot estimatedFee finalFee status paymentStatus createdAt updatedAt")
@@ -336,7 +339,7 @@ router.get("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) =>
 });
 
 // Get one collection request owned by the authenticated customer.
-router.get("/requests/:id", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.get("/requests/:id", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
@@ -376,7 +379,7 @@ router.get("/requests/:id", verifyToken, verifyRole("CUSTOMER"), async (req, res
 });
 
 // Create Customer Collection Request
-router.post("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+router.post("/requests", async (req, res) => {
   try {
     const customerId = req.user.id;
 
@@ -555,8 +558,6 @@ router.post("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) =
 // Create or resume a Stripe Checkout Session for the customer's collected request.
 router.post(
   "/requests/:id/pay",
-  verifyToken,
-  verifyRole("CUSTOMER"),
   async (req, res) => {
     let payment;
 
