@@ -25,6 +25,13 @@ const verifyRole = (...allowedRoles) => {
         });
       }
 
+      if (user.isActive === false) {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied. This account has been deactivated.",
+        });
+      }
+
       const userRole = String(user.role || "CUSTOMER").toUpperCase();
 
       if (!allowedRoles.includes(userRole)) {
