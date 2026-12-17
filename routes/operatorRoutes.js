@@ -329,4 +329,155 @@ router.patch("/requests/:id/finalize-fee", async (req, res) => {
   }
 });
 
+ 
+// List paid collection requests assigned to the current operator for recycling.
+router.get("/recycling/requests", async (req, res) => {
+  try {
+    const requests = await CollectionRequest.find({
+      ...assignedFilter(req.user.id),
+      status: { $in: ["PAID", "COMPLETED"] },
+    }).sort({ collectionDate: -1, updatedAt: -1 }).lean();
+
+    const requestIds = requests.map((request) => request._id);
+    const records = await RecyclingRecord.find({
+      collectionRequest: { $in: requestIds },
+    }).lean();
+    const recordsByRequest = new Map();
+    for (const record of records) {
+      const key = String(record.collectionRequest);
+      const existing = recordsByRequest.get(key) || [];
+      existing.push(record);
+      recordsByRequest.set(key, existing);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: requests.map((request) => ({
+        ...request,
+        recycling: recordsByRequest.get(String(request._id)) || [],
+      })),
+    });
+  } catch (error) {
+    console.error("Operator recycling request list error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load paid collection requests." });
+  }
+});
+
+// Record recyclable and non-recyclable quantities for every waste category.
+router.patch("/requests/:id/recycling", async (req, res) => {
+  try {
+    const { items } = req.body || {};
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid request ID." });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: "Recycling details are required for every waste category." });
+    }
+
+    const request = await CollectionRequest.findOne({
+      _id: req.params.id,
+      ...assignedFilter(req.user.id),
+    });
+    if (!request) {
+      return res.status(404).json({ success: false, message: "Assigned request not found." });
+    }
+    if (!["PAID", "COMPLETED"].includes(request.status)) {
+      return res.status(409).json({ success: false, message: "Recycling can only be recorded after payment is confirmed." });
+    }
+    if (items.length !== request.items.length) {
+      return res.status(400).json({ success: false, message: "Submit recycling details for every collected category." });
+    }
+
+    const submitted = new Map();
+    for (const entry of items) {
+      if (!entry || typeof entry.itemId !== "string" || submitted.has(entry.itemId)) {
+        return res.status(400).json({ success: false, message: "Invalid or duplicate waste category." });
+      }
+      const recyclable = Number(entry.recyclableWeightKg);
+      const nonRecyclable = Number(entry.nonRecyclableWeightKg);
+      if (!Number.isFinite(recyclable) || !Number.isFinite(nonRecyclable) || recyclable < 0 || nonRecyclable < 0) {
+        return res.status(400).json({ success: false, message: "Recycling weights must be valid non-negative numbers." });
+      }
+      if (typeof entry.recyclingCenter !== "string" || entry.recyclingCenter.length > 200 ||
+          typeof entry.notes !== "string" || entry.notes.length > 1000) {
+        return res.status(400).json({ success: false, message: "Recycling center or notes are invalid." });
+      }
+      if (!["PENDING", "PROCESSED"].includes(entry.processingStatus)) {
+        return res.status(400).json({ success: false, message: "Processing status must be PENDING or PROCESSED." });
+      }
+      submitted.set(entry.itemId, {
+        recyclable,
+        nonRecyclable,
+        recyclingCenter: entry.recyclingCenter.trim(),
+        notes: entry.notes.trim(),
+        processingStatus: entry.processingStatus,
+      });
+    }
+
+    const operations = [];
+    for (const wasteItem of request.items) {
+      const values = submitted.get(String(wasteItem._id));
+      if (!values) {
+        return res.status(400).json({ success: false, message: "Recycling details are missing for one or more categories." });
+      }
+      const actual = Number(wasteItem.actualWeightKg);
+      const total = Number((values.recyclable + values.nonRecyclable).toFixed(2));
+      if (Math.abs(total - actual) > 0.01) {
+        return res.status(400).json({
+          success: false,
+          message: "Recyclable and non-recyclable weights must add up to the actual collected weight for " + wasteItem.categoryName + ".",
+        });
+      }
+      operations.push({
+        updateOne: {
+          filter: { collectionRequest: request._id, wasteCategory: wasteItem.category },
+          update: {
+            $set: {
+              categoryName: wasteItem.categoryName,
+              actualWeightKg: actual,
+              recyclableWeightKg: values.recyclable,
+              nonRecyclableWeightKg: values.nonRecyclable,
+              recyclingCenter: values.recyclingCenter,
+              notes: values.notes,
+              processingStatus: values.processingStatus,
+              processedAt: values.processingStatus === "PROCESSED" ? new Date() : null,
+            },
+          },
+          upsert: true,
+        },
+      });
+    }
+
+    await RecyclingRecord.bulkWrite(operations);
+    const savedRecords = await RecyclingRecord.find({ collectionRequest: request._id }).sort({ createdAt: 1 }).lean();
+    const allProcessed = request.items.every((wasteItem) => {
+      const record = savedRecords.find((entry) => String(entry.wasteCategory) === String(wasteItem.category));
+      return record?.processingStatus === "PROCESSED";
+    });
+
+    if (allProcessed && request.status !== "COMPLETED") {
+      request.status = "COMPLETED";
+      await request.save();
+      const Notification = (await import("../models/Notification.js")).default;
+      await Notification.create({
+        recipient: String(request.customer),
+        recipientRole: "CUSTOMER",
+        title: "Waste recycling completed",
+        message: "All waste categories for request " + request.requestNumber + " have been processed. Your collection is now completed.",
+        type: "COLLECTION",
+        relatedRequest: request._id,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: allProcessed ? "All recycling records saved. Collection marked as completed." : "Recycling records saved. Some categories are still pending.",
+      data: { status: request.status, recycling: savedRecords },
+    });
+  } catch (error) {
+    console.error("Operator recycling record error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save recycling details." });
+  }
+});
+
 export default router;
