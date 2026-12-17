@@ -10,9 +10,9 @@ const getJWKS = () => {
   }
 
   if (!JWKS) {
-    JWKS = createRemoteJWKSet(
-      new URL(`${clientSideUrl.replace(/\\/+$/, "")}/api/auth/jwks`)
-    );
+    const jwksUrl =
+      clientSideUrl.replace(/\/+$/, "") + "/api/auth/jwks";
+    JWKS = createRemoteJWKSet(new URL(jwksUrl));
   }
 
   return JWKS;
@@ -23,7 +23,7 @@ const verifyToken = async (req, res, next) => {
     const authorization = req.headers.authorization;
     const tokenMatch =
       typeof authorization === "string"
-        ? authorization.match(/^Bearer\\s+(\\S+)$/i)
+        ? authorization.trim().match(/^Bearer\s+(\S+)$/i)
         : null;
 
     if (!tokenMatch) {
