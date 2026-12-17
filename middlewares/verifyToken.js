@@ -1,4 +1,3 @@
-
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 let JWKS;
@@ -12,7 +11,7 @@ const getJWKS = () => {
 
   if (!JWKS) {
     JWKS = createRemoteJWKSet(
-      new URL(`${clientSideUrl}/api/auth/jwks`)
+      new URL(`${clientSideUrl.replace(/\\/+$/, "")}/api/auth/jwks`)
     );
   }
 
@@ -22,15 +21,17 @@ const getJWKS = () => {
 const verifyToken = async (req, res, next) => {
   try {
     const authorization = req.headers.authorization;
+    const tokenMatch =
+      typeof authorization === "string"
+        ? authorization.match(/^Bearer\\s+(\\S+)$/i)
+        : null;
 
-    if (!authorization || !authorization.startsWith("Bearer ")) {
+    if (!tokenMatch) {
       return res.status(401).json({
         success: false,
-        message: "Unauthorized access. Token is required.",
+        message: "Unauthorized access. A valid Bearer token is required.",
       });
     }
-
-    const token = authorization.split(" ")[1];
 
     const clientSideUrl = process.env.CLIENT_SIDE_URL;
 
@@ -38,12 +39,12 @@ const verifyToken = async (req, res, next) => {
       throw new Error("CLIENT_SIDE_URL is missing from .env");
     }
 
-    const { payload } = await jwtVerify(token, getJWKS(), {
+    const { payload } = await jwtVerify(tokenMatch[1], getJWKS(), {
       issuer: clientSideUrl,
       audience: clientSideUrl,
     });
 
-    if (!payload.sub) {
+    if (typeof payload.sub !== "string" || !payload.sub.trim()) {
       return res.status(401).json({
         success: false,
         message: "Invalid token. User ID is missing.",
@@ -52,12 +53,10 @@ const verifyToken = async (req, res, next) => {
 
     req.user = {
       id: payload.sub,
-      email: typeof payload.email === "string"
-        ? payload.email
-        : "",
+      email: typeof payload.email === "string" ? payload.email : "",
     };
 
-    next();
+    return next();
   } catch (error) {
     console.error("Token verification failed:", error.message);
 
