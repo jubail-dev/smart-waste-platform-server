@@ -375,6 +375,16 @@ router.get("/requests", async (req, res) => {
       projection: { name: 1, email: 1, phone: 1, role: 1, isActive: 1 },
     }).toArray();
     const userMap = new Map(users.map((user) => [String(user._id), user]));
+    const recyclingRecords = await RecyclingRecord.find({
+      collectionRequest: { $in: requests.map((request) => request._id) },
+    }).lean();
+    const recyclingByRequest = new Map();
+    for (const record of recyclingRecords) {
+      const key = String(record.collectionRequest);
+      const existing = recyclingByRequest.get(key) || [];
+      existing.push(record);
+      recyclingByRequest.set(key, existing);
+    }
 
     return res.status(200).json({
       success: true,
@@ -382,6 +392,7 @@ router.get("/requests", async (req, res) => {
         ...request,
         customerDetails: userMap.get(String(request.customer)) || null,
         operatorDetails: request.assignedOperator ? userMap.get(String(request.assignedOperator)) || null : null,
+        recycling: recyclingByRequest.get(String(request._id)) || [],
       })),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
