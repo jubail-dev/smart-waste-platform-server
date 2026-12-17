@@ -519,7 +519,6 @@ const buildAdminListOptions = (query) => ({
 });
 
 const escapeRegex = (value) => value.split("").map((character) => ".*+?^\${}()|[]\\".includes(character) ? "\\" + character : character).join("");
-// RECYCLING CENTER MANAGEMENT");
 
 const getAdminUserDetails = async (ids) => {
   const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
