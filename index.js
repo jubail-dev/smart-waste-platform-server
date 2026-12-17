@@ -1,4 +1,4 @@
-
+ 
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -11,6 +11,7 @@ import customerRoutes from "./routes/customerRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import operatorRoutes from "./routes/operatorRoutes.js";
 import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
+import aiRoutes from "./routes/aiRoutes.js";
 
 dotenv.config();
 
@@ -68,6 +69,9 @@ app.use("/api/customer", customerRoutes);
 // Admin routes
 app.use("/api/admin", adminRoutes);
 app.use("/api/operator", operatorRoutes);
+
+// AI assistant routes
+app.use("/api/ai", aiRoutes);
 
 // Connect to MongoDB and start server
 const startServer = async () => {
