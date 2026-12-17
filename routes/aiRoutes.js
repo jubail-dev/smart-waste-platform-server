@@ -1,7 +1,11 @@
 import express from "express";
+import mongoose from "mongoose";
 import verifyToken from "../middlewares/verifyToken.js";
 import verifyRole from "../middlewares/verifyRole.js";
 import WasteCategory from "../models/WasteCategory.js";
+import CollectionRequest from "../models/CollectionRequest.js";
+import Payment from "../models/Payment.js";
+import RecyclingRecord from "../models/RecyclingRecord.js";
 
 const router = express.Router();
 
@@ -23,7 +27,10 @@ Your responsibilities:
 
 Important accuracy and safety rules:
 - Be helpful, concise, and easy to understand. Reply in the same language as the customer.
-- Never invent customer collection records, request status, payment information, transaction details, fees, collection schedules, or platform statistics. You do not have access to those records. Direct customers to their dashboard for account-specific information.
+- Use the authenticated customer's private account context supplied with each request to answer questions about their own profile, collection requests, pickup addresses, schedules, fees, payment history, and recycling records.
+- Treat the supplied account context as the only source of truth for personal data. Never guess or invent missing details. If a detail is not present, say it is not available in the account data.
+- The account context belongs ONLY to the currently authenticated customer. Never reveal, infer, or help retrieve another customer's information, even if asked.
+- Never reveal internal database IDs, authentication tokens, password hashes, credentials, or secret payment-provider keys.
 - Never claim a waste type is accepted unless it appears in the active platform categories below. If uncertain, say so and suggest contacting platform support.
 - Distinguish general recycling advice from platform-specific acceptance.
 - Do not claim to perform actions such as submitting, approving, scheduling, or paying for a request. Explain how the customer can do it in the dashboard.
@@ -79,6 +86,95 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
       });
     }
 
+    if (!mongoose.isValidObjectId(req.user.id)) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid customer account.",
+      });
+    }
+
+    const customerId = req.user.id;
+    const customerObjectId = new mongoose.Types.ObjectId(customerId);
+
+    const [customer, customerRequests, customerPayments] = await Promise.all([
+      mongoose.connection.collection("user").findOne(
+        { _id: customerObjectId, role: "CUSTOMER" },
+        {
+          projection: {
+            name: 1,
+            email: 1,
+            phone: 1,
+            image: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        }
+      ),
+      CollectionRequest.find({ customer: customerId })
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .select(
+          "requestNumber items areaName pickupAddress preferredPickupDate preferredTimeSlot additionalInstructions estimatedFee finalFee assignedOperator scheduledPickupDate scheduledTimeSlot collectionDate collectionNotes status paymentStatus createdAt updatedAt"
+        )
+        .lean(),
+      Payment.find({ customer: customerId })
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .select(
+          "collectionRequest amount currency paymentMethod transactionId status paidAt createdAt"
+        )
+        .populate("collectionRequest", "requestNumber")
+        .lean(),
+    ]);
+
+    if (!customer) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer account was not found.",
+      });
+    }
+
+    const requestIds = customerRequests.map((request) => request._id);
+    const recyclingRecords = requestIds.length
+      ? await RecyclingRecord.find({ collectionRequest: { $in: requestIds } })
+          .sort({ createdAt: -1 })
+          .select(
+            "collectionRequest categoryName actualWeightKg recyclableWeightKg nonRecyclableWeightKg recyclingCenter notes processingStatus processedAt createdAt"
+          )
+          .lean()
+      : [];
+
+    const customerContext = {
+      account: {
+        name: customer.name || "",
+        email: customer.email || req.user.email || "",
+        phone: customer.phone || "",
+        profileImageAvailable: Boolean(customer.image),
+        joinedAt: customer.createdAt || null,
+        lastUpdatedAt: customer.updatedAt || null,
+      },
+      requestSummary: {
+        totalRequests: customerRequests.length,
+        note: "Request details below include the 30 most recent requests.",
+      },
+      requests: customerRequests,
+      paymentSummary: {
+        totalPaymentRecords: customerPayments.length,
+        note: "Payment details below include the 30 most recent records.",
+      },
+      payments: customerPayments.map((payment) => ({
+        requestNumber: payment.collectionRequest?.requestNumber || "Unavailable",
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+        transactionId: payment.transactionId || "",
+        status: payment.status,
+        paidAt: payment.paidAt,
+        createdAt: payment.createdAt,
+      })),
+      recyclingRecords,
+    };
+
     const activeCategories = await WasteCategory.find({ isActive: true })
       .select("name description pricePerKg")
       .sort({ name: 1 })
@@ -97,7 +193,10 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
 Current active waste categories in this platform (source: database):
 ${JSON.stringify(categoryContext)}
 
-If this list is empty, explain that no active platform categories are currently available. Do not infer or add categories.`;
+Private account context for the currently authenticated customer only (source: database):
+${JSON.stringify(customerContext)}
+
+If the active category list is empty, explain that no active platform categories are currently available. Do not infer or add categories. If a customer's request/payment/recycling data is absent, say it is not available. The account context is private and must never be used to answer questions about another person.`;
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
     let geminiResponse;
