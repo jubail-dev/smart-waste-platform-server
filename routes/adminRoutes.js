@@ -330,4 +330,170 @@ router.delete("/areas/:id", async (req, res) => {
   }
 });
 
+
+// ----------------------------------
+// COLLECTION REQUEST MANAGEMENT
+// ----------------------------------
+
+const notifyUser = async ({ recipient, recipientRole, title, message, relatedRequest }) => {
+  const { default: Notification } = await import("../models/Notification.js");
+  await Notification.create({ recipient: String(recipient), recipientRole, title, message, type: "REQUEST", relatedRequest });
+};
+
+const getUserById = async (id) => {
+  const users = mongoose.connection.collection("user");
+  const queryId = mongoose.isValidObjectId(String(id)) ? new mongoose.Types.ObjectId(String(id)) : String(id);
+  return (await users.findOne({ _id: queryId })) || (await users.findOne({ _id: String(id) }));
+};
+
+// List requests with search, filters and pagination.
+router.get("/requests", async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+    const { status, paymentStatus, search } = req.query;
+    const filter = {};
+    if (typeof status === "string" && status !== "ALL") filter.status = status;
+    if (typeof paymentStatus === "string" && paymentStatus !== "ALL") filter.paymentStatus = paymentStatus;
+    if (typeof search === "string" && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\
+export default router;");
+      filter.$or = [
+        { requestNumber: { $regex: escaped, $options: "i" } },
+        { pickupAddress: { $regex: escaped, $options: "i" } },
+        { areaName: { $regex: escaped, $options: "i" } },
+      ];
+    }
+
+    const [total, requests] = await Promise.all([
+      CollectionRequest.countDocuments(filter),
+      CollectionRequest.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    ]);
+
+    const userIds = [...new Set(requests.flatMap((request) => [String(request.customer), ...(request.assignedOperator ? [String(request.assignedOperator)] : [])]))];
+    const userQueries = userIds.map((id) => mongoose.isValidObjectId(id) ? new mongoose.Types.ObjectId(id) : id);
+    const users = await mongoose.connection.collection("user").find({ _id: { $in: userQueries } }, {
+      projection: { name: 1, email: 1, phone: 1, role: 1, isActive: 1 },
+    }).toArray();
+    const userMap = new Map(users.map((user) => [String(user._id), user]));
+
+    return res.status(200).json({
+      success: true,
+      data: requests.map((request) => ({
+        ...request,
+        customerDetails: userMap.get(String(request.customer)) || null,
+        operatorDetails: request.assignedOperator ? userMap.get(String(request.assignedOperator)) || null : null,
+      })),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    console.error("Admin request list error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve collection requests." });
+  }
+});
+
+// Active operators available for assignment.
+router.get("/request-operators", async (req, res) => {
+  try {
+    const operators = await mongoose.connection.collection("user").find(
+      { role: "OPERATOR", isActive: { $ne: false } },
+      { projection: { name: 1, email: 1, phone: 1 } }
+    ).sort({ name: 1 }).toArray();
+    return res.status(200).json({
+      success: true,
+      data: operators.map((operator) => ({ ...operator, _id: String(operator._id) })),
+    });
+  } catch (error) {
+    console.error("Admin request operators error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve active operators." });
+  }
+});
+
+// Approve and assign, reject with reason, or reassign before collection starts.
+router.patch("/requests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action, operatorId, reason } = req.body || {};
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Invalid request ID." });
+    const request = await CollectionRequest.findById(id);
+    if (!request) return res.status(404).json({ success: false, message: "Collection request not found." });
+
+    if (action === "approve" || action === "reassign") {
+      if (!operatorId || !mongoose.isValidObjectId(operatorId)) {
+        return res.status(400).json({ success: false, message: "Select a valid operator." });
+      }
+      if (["COLLECTED", "AWAITING_PAYMENT", "PAID", "COMPLETED", "CANCELLED", "REJECTED"].includes(request.status)) {
+        return res.status(409).json({ success: false, message: "This request can no longer be assigned or reassigned." });
+      }
+      if (action === "approve" && request.status !== "REQUESTED") {
+        return res.status(409).json({ success: false, message: "Only requested items can be approved." });
+      }
+      const operator = await getUserById(operatorId);
+      if (!operator || operator.role !== "OPERATOR" || operator.isActive === false) {
+        return res.status(400).json({ success: false, message: "Selected operator is unavailable or inactive." });
+      }
+
+      request.assignedOperator = String(operator._id);
+      if (action === "approve") request.status = "APPROVED";
+      await request.save();
+
+      await notifyUser({
+        recipient: request.customer,
+        recipientRole: "CUSTOMER",
+        title: action === "approve" ? "Collection request approved" : "Collection operator reassigned",
+        message: action === "approve"
+          ? `Your request ${request.requestNumber} has been approved and assigned to an operator.`
+          : `The operator for request ${request.requestNumber} has been changed.`,
+        relatedRequest: request._id,
+      });
+      await notifyUser({
+        recipient: operator._id,
+        recipientRole: "OPERATOR",
+        title: action === "approve" ? "New collection assigned" : "Collection reassigned to you",
+        message: `Request ${request.requestNumber} is assigned to you.`,
+        relatedRequest: request._id,
+      });
+
+      return res.status(200).json({ success: true, message: action === "approve" ? "Request approved and assigned successfully." : "Operator reassigned successfully.", data: request });
+    }
+
+    if (action === "reject") {
+      if (!["REQUESTED", "APPROVED", "SCHEDULED"].includes(request.status)) {
+        return res.status(409).json({ success: false, message: "This request can no longer be rejected." });
+      }
+      if (typeof reason !== "string" || !reason.trim() || reason.trim().length > 500) {
+        return res.status(400).json({ success: false, message: "A rejection reason (up to 500 characters) is required." });
+      }
+      const previousOperator = request.assignedOperator;
+      request.status = "REJECTED";
+      request.assignedOperator = null;
+      request.collectionNotes = [request.collectionNotes, `Rejected: ${reason.trim()}`].filter(Boolean).join("\\n");
+      await request.save();
+
+      await notifyUser({
+        recipient: request.customer,
+        recipientRole: "CUSTOMER",
+        title: "Collection request rejected",
+        message: `Request ${request.requestNumber} was rejected. Reason: ${reason.trim()}`,
+        relatedRequest: request._id,
+      });
+      if (previousOperator) {
+        await notifyUser({
+          recipient: previousOperator,
+          recipientRole: "OPERATOR",
+          title: "Collection assignment cancelled",
+          message: `Request ${request.requestNumber} is no longer assigned to you.`,
+          relatedRequest: request._id,
+        });
+      }
+      return res.status(200).json({ success: true, message: "Request rejected and customer notified.", data: request });
+    }
+
+    return res.status(400).json({ success: false, message: "Unsupported request action." });
+  } catch (error) {
+    console.error("Admin request update error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update collection request." });
+  }
+});
+
 export default router;
