@@ -194,4 +194,139 @@ router.patch("/requests/:id/schedule", async (req, res) => {
   }
 });
 
+
+// Record actual waste weights after collecting an assigned request.
+router.patch("/requests/:id/collection", async (req, res) => {
+  try {
+    const { items, collectionProofImage = "", collectionNotes = "" } = req.body || {};
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid request ID." });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: "Actual weight is required for every waste category." });
+    }
+    if (typeof collectionProofImage !== "string" || collectionProofImage.length > 2000) {
+      return res.status(400).json({ success: false, message: "Collection proof must be a valid image URL." });
+    }
+    if (typeof collectionNotes !== "string" || collectionNotes.trim().length > 1000) {
+      return res.status(400).json({ success: false, message: "Collection notes cannot exceed 1000 characters." });
+    }
+
+    const request = await CollectionRequest.findOne({
+      _id: req.params.id,
+      ...assignedFilter(req.user.id),
+    });
+    if (!request) {
+      return res.status(404).json({ success: false, message: "Assigned request not found." });
+    }
+    if (request.status !== "SCHEDULED") {
+      return res.status(409).json({ success: false, message: "Only scheduled requests can be marked as collected." });
+    }
+    if (items.length !== request.items.length) {
+      return res.status(400).json({ success: false, message: "Submit an actual weight for every selected waste category." });
+    }
+
+    const submittedById = new Map();
+    for (const entry of items) {
+      if (!entry || typeof entry.itemId !== "string" || submittedById.has(entry.itemId)) {
+        return res.status(400).json({ success: false, message: "Invalid or duplicate waste item." });
+      }
+      const weight = Number(entry.actualWeightKg);
+      if (!Number.isFinite(weight) || weight < 0 || weight > 100000) {
+        return res.status(400).json({ success: false, message: "Actual weight must be a valid number between 0 and 100000 kg." });
+      }
+      submittedById.set(entry.itemId, weight);
+    }
+
+    for (const item of request.items) {
+      const actualWeight = submittedById.get(String(item._id));
+      if (actualWeight === undefined) {
+        return res.status(400).json({ success: false, message: "Actual weight is missing for one or more waste categories." });
+      }
+      item.actualWeightKg = actualWeight;
+    }
+
+    request.collectionProofImage = collectionProofImage.trim();
+    request.collectionNotes = collectionNotes.trim();
+    request.collectionDate = new Date();
+    request.status = "COLLECTED";
+    request.finalFee = null;
+    await request.save();
+
+    const Notification = (await import("../models/Notification.js")).default;
+    await Notification.create({
+      recipient: String(request.customer),
+      recipientRole: "CUSTOMER",
+      title: "Waste collection completed",
+      message: "The waste for request " + request.requestNumber + " has been collected. Your final fee will be calculated shortly.",
+      type: "COLLECTION",
+      relatedRequest: request._id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Collection details saved successfully.",
+      data: {
+        status: request.status,
+        collectionDate: request.collectionDate,
+        collectionProofImage: request.collectionProofImage,
+        collectionNotes: request.collectionNotes,
+        items: request.items,
+      },
+    });
+  } catch (error) {
+    console.error("Operator collection recording error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save collection details." });
+  }
+});
+
+// Calculate the final fee only from saved actual weights and price snapshots.
+router.patch("/requests/:id/finalize-fee", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid request ID." });
+    }
+    const request = await CollectionRequest.findOne({
+      _id: req.params.id,
+      ...assignedFilter(req.user.id),
+    });
+    if (!request) {
+      return res.status(404).json({ success: false, message: "Assigned request not found." });
+    }
+    if (request.status !== "COLLECTED") {
+      return res.status(409).json({ success: false, message: "Record the collection before calculating the final fee." });
+    }
+    if (request.items.some((item) => item.actualWeightKg == null)) {
+      return res.status(409).json({ success: false, message: "Actual weight is missing for one or more categories." });
+    }
+
+    const finalFee = request.items.reduce(
+      (total, item) => total + (item.actualWeightKg * item.pricePerKg),
+      0
+    );
+    request.finalFee = Number(finalFee.toFixed(2));
+    request.status = "AWAITING_PAYMENT";
+    await request.save();
+
+    const Notification = (await import("../models/Notification.js")).default;
+    await Notification.create({
+      recipient: String(request.customer),
+      recipientRole: "CUSTOMER",
+      title: "Final collection fee ready",
+      message: "The final fee for request " + request.requestNumber + " is ৳" + request.finalFee.toFixed(2) + ". You can now proceed with payment.",
+      type: "PAYMENT",
+      relatedRequest: request._id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Final fee calculated successfully.",
+      data: { finalFee: request.finalFee, status: request.status },
+    });
+  } catch (error) {
+    console.error("Operator final fee calculation error:", error);
+    return res.status(500).json({ success: false, message: "Failed to calculate final fee." });
+  }
+});
+
 export default router;
