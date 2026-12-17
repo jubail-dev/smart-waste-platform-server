@@ -6,8 +6,9 @@ import WasteCategory from "../models/WasteCategory.js";
 const router = express.Router();
 
 const MAX_USER_MESSAGE_LENGTH = 1200;
-const MAX_ASSISTANT_MESSAGE_LENGTH = 6000;
 const MAX_HISTORY_LENGTH = 12;
+const MAX_RETRIES = 2;
+const RETRY_DELAYS_MS = [700, 1500];
 
 const SYSTEM_INSTRUCTION = `You are EcoMate, the Smart Waste Collection & Recycling Platform's friendly waste-management assistant.
 
@@ -57,12 +58,11 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
         !["user", "assistant"].includes(message.role) ||
         typeof message.content !== "string" ||
         !message.content.trim() ||
-        (message.role === "user" && message.content.length > MAX_USER_MESSAGE_LENGTH) ||
-        (message.role === "assistant" && message.content.length > MAX_ASSISTANT_MESSAGE_LENGTH)
+        (message.role === "user" && message.content.length > MAX_USER_MESSAGE_LENGTH)
       ) {
         return res.status(400).json({
           success: false,
-          message: "User messages must be up to 1,200 characters and assistant replies must be up to 6,000 characters.",
+          message: "User messages must be up to 1,200 characters.",
         });
       }
 
@@ -99,40 +99,69 @@ ${JSON.stringify(categoryContext)}
 
 If this list is empty, explain that no active platform categories are currently available. Do not infer or add categories.`;
 
-    const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: contextInstruction }],
-          },
-          contents: normalizedMessages,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 700,
-          },
-        }),
-        signal: AbortSignal.timeout(30000),
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+    let geminiResponse;
+    let geminiResult = {};
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+      try {
+        geminiResponse = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: contextInstruction }],
+            },
+            contents: normalizedMessages,
+            generationConfig: {
+              temperature: 0.4,
+              maxOutputTokens: 4096,
+            },
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+
+        geminiResult = await geminiResponse.json().catch(() => ({}));
+
+        const shouldRetry =
+          [429, 500, 502, 503, 504].includes(geminiResponse.status) &&
+          attempt < MAX_RETRIES;
+
+        if (!shouldRetry) break;
+
+        console.warn(
+          `Gemini temporary error (${geminiResponse.status}); retrying attempt ${attempt + 1}/${MAX_RETRIES}.`
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, RETRY_DELAYS_MS[attempt])
+        );
+      } catch (requestError) {
+        if (attempt >= MAX_RETRIES) throw requestError;
+
+        console.warn(
+          `Gemini request failed; retrying attempt ${attempt + 1}/${MAX_RETRIES}.`,
+          requestError?.name || "RequestError"
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, RETRY_DELAYS_MS[attempt])
+        );
       }
-    );
+    }
 
-    const geminiResult = await geminiResponse.json().catch(() => ({}));
+    if (!geminiResponse?.ok) {
+      const status = geminiResponse?.status || 502;
+      console.error("Gemini API error:", geminiResult?.error?.message || status);
 
-    if (!geminiResponse.ok) {
-      console.error("Gemini API error:", geminiResult?.error?.message || geminiResponse.status);
-
-      if (geminiResponse.status === 429) {
+      if (status === 429) {
         return res.status(429).json({
           success: false,
-          message: "The AI assistant is busy right now. Please wait a moment and try again.",
+          message: "Google AI is temporarily rate-limited. Please try again shortly.",
         });
       }
 
       return res.status(502).json({
         success: false,
-        message: "The AI assistant could not respond right now. Please try again.",
+        message: "The AI service is temporarily unavailable. Please try again.",
       });
     }
 
