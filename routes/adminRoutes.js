@@ -509,6 +509,168 @@ router.patch("/requests/:id", async (req, res) => {
 
 
 // ----------------------------------
+// RECYCLING RECORDS & PAYMENT OVERSIGHT
+// ----------------------------------
+
+const buildAdminListOptions = (query) => ({
+  page: Math.max(1, Number.parseInt(query.page, 10) || 1),
+  limit: Math.min(50, Math.max(1, Number.parseInt(query.limit, 10) || 10)),
+  search: typeof query.search === "string" ? query.search.trim().slice(0, 100) : "",
+});
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\// ----------------------------------
+// RECYCLING CENTER MANAGEMENT");
+
+const getAdminUserDetails = async (ids) => {
+  const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
+  if (uniqueIds.length === 0) return new Map();
+  const objectIds = uniqueIds.map((id) => mongoose.isValidObjectId(id) ? new mongoose.Types.ObjectId(id) : id);
+  const users = await mongoose.connection.collection("user").find(
+    { _id: { $in: objectIds } },
+    { projection: { name: 1, email: 1, phone: 1, role: 1 } }
+  ).toArray();
+  return new Map(users.map((user) => [String(user._id), user]));
+};
+
+// Admin can review every saved recycling record without changing the Operator's processing data.
+router.get("/recycling-records", async (req, res) => {
+  try {
+    const { page, limit, search } = buildAdminListOptions(req.query);
+    const status = typeof req.query.status === "string" ? req.query.status : "ALL";
+    if (!["ALL", "PENDING", "PROCESSED"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid recycling processing status." });
+    }
+
+    const filter = {};
+    if (status !== "ALL") filter.processingStatus = status;
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), "i");
+      const matchingRequests = await CollectionRequest.find({ requestNumber: regex }).distinct("_id");
+      filter.$or = [
+        { categoryName: regex },
+        { recyclingCenter: regex },
+        { notes: regex },
+        ...(matchingRequests.length ? [{ collectionRequest: { $in: matchingRequests } }] : []),
+      ];
+    }
+
+    const [total, records, totals] = await Promise.all([
+      RecyclingRecord.countDocuments(filter),
+      RecyclingRecord.find(filter)
+        .populate("collectionRequest", "requestNumber customer pickupAddress areaName status paymentStatus")
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      RecyclingRecord.aggregate([
+        { $group: {
+          _id: null,
+          totalRecords: { $sum: 1 },
+          pendingRecords: { $sum: { $cond: [{ $eq: ["$processingStatus", "PENDING"] }, 1, 0] } },
+          processedRecords: { $sum: { $cond: [{ $eq: ["$processingStatus", "PROCESSED"] }, 1, 0] } },
+          actualWeightKg: { $sum: "$actualWeightKg" },
+          recyclableWeightKg: { $sum: "$recyclableWeightKg" },
+          nonRecyclableWeightKg: { $sum: "$nonRecyclableWeightKg" },
+        } },
+      ]),
+    ]);
+
+    const userMap = await getAdminUserDetails(records.map((record) => record.collectionRequest?.customer));
+    return res.status(200).json({
+      success: true,
+      message: "Recycling records retrieved successfully.",
+      data: records.map((record) => ({
+        ...record,
+        customerDetails: record.collectionRequest
+          ? userMap.get(String(record.collectionRequest.customer)) || null
+          : null,
+      })),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      summary: totals[0] || {
+        totalRecords: 0, pendingRecords: 0, processedRecords: 0,
+        actualWeightKg: 0, recyclableWeightKg: 0, nonRecyclableWeightKg: 0,
+      },
+    });
+  } catch (error) {
+    console.error("Admin recycling records error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve recycling records." });
+  }
+});
+
+// Admin can review payment transactions; payment status is read-only and is never inferred from request status.
+router.get("/payments", async (req, res) => {
+  try {
+    const { page, limit, search } = buildAdminListOptions(req.query);
+    const status = typeof req.query.status === "string" ? req.query.status : "ALL";
+    const allowedStatuses = ["ALL", "UNPAID", "PENDING", "PAID", "FAILED"];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid payment status." });
+    }
+
+    const filter = {};
+    if (status !== "ALL") filter.status = status;
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), "i");
+      const [matchingRequests, matchingUsers] = await Promise.all([
+        CollectionRequest.find({ requestNumber: regex }).distinct("_id"),
+        mongoose.connection.collection("user").find(
+          { $or: [{ name: regex }, { email: regex }] },
+          { projection: { _id: 1 } }
+        ).toArray(),
+      ]);
+      filter.$or = [
+        { transactionId: regex },
+        { stripeCheckoutSessionId: regex },
+        { stripePaymentIntentId: regex },
+        ...(matchingRequests.length ? [{ collectionRequest: { $in: matchingRequests } }] : []),
+        ...(matchingUsers.length ? [{ customer: { $in: matchingUsers.map((user) => String(user._id)) } }] : []),
+      ];
+    }
+
+    const [total, payments, totals] = await Promise.all([
+      Payment.countDocuments(filter),
+      Payment.find(filter)
+        .populate("collectionRequest", "requestNumber status paymentStatus pickupAddress areaName")
+        .sort({ paidAt: -1, createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Payment.aggregate([
+        { $group: {
+          _id: null,
+          totalTransactions: { $sum: 1 },
+          paidTransactions: { $sum: { $cond: [{ $eq: ["$status", "PAID"] }, 1, 0] } },
+          pendingTransactions: { $sum: { $cond: [{ $eq: ["$status", "PENDING"] }, 1, 0] } },
+          failedTransactions: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+          totalPaid: { $sum: { $cond: [{ $eq: ["$status", "PAID"] }, "$amount", 0] } },
+        } },
+      ]),
+    ]);
+
+    const userMap = await getAdminUserDetails(payments.map((payment) => payment.customer));
+    return res.status(200).json({
+      success: true,
+      message: "Payment transactions retrieved successfully.",
+      data: payments.map((payment) => ({
+        ...payment,
+        requestNumber: payment.collectionRequest?.requestNumber || "Request unavailable",
+        requestId: payment.collectionRequest?._id || null,
+        transactionReference: payment.transactionId || payment.stripePaymentIntentId || payment.stripeCheckoutSessionId || "",
+        customerDetails: userMap.get(String(payment.customer)) || null,
+      })),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      summary: totals[0] || {
+        totalTransactions: 0, paidTransactions: 0, pendingTransactions: 0,
+        failedTransactions: 0, totalPaid: 0,
+      },
+    });
+  } catch (error) {
+    console.error("Admin payments error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve payment transactions." });
+  }
+});
+
+// ----------------------------------
 // RECYCLING CENTER MANAGEMENT
 // ----------------------------------
 
