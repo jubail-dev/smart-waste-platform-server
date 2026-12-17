@@ -69,10 +69,31 @@ router.get("/dashboard", async (req, res) => {
 
 router.get("/requests", async (req, res) => {
   try {
-    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+    const requestedPage = Number.parseInt(req.query.page, 10) || 1;
+    const requestedLimit = Number.parseInt(req.query.limit, 10) || 10;
+    const page = Math.max(1, requestedPage);
+    const limit = Math.min(50, Math.max(1, requestedLimit));
     const filter = assignedFilter(req.user.id);
-    if (typeof req.query.status === "string" && req.query.status !== "ALL") filter.status = req.query.status;
+
+    const allowedStatuses = [
+      "APPROVED",
+      "SCHEDULED",
+      "COLLECTED",
+      "AWAITING_PAYMENT",
+      "PAID",
+      "COMPLETED",
+    ];
+
+    if (typeof req.query.status === "string" && req.query.status !== "ALL") {
+      if (!allowedStatuses.includes(req.query.status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid request status filter.",
+        });
+      }
+      filter.status = req.query.status;
+    }
+
     if (typeof req.query.search === "string" && req.query.search.trim()) {
       const escaped = req.query.search.trim().replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
       filter.$or = [
@@ -81,16 +102,38 @@ router.get("/requests", async (req, res) => {
         { areaName: { $regex: escaped, $options: "i" } },
       ];
     }
+
+    const sortableFields = {
+      preferredPickupDate: "preferredPickupDate",
+      createdAt: "createdAt",
+      requestNumber: "requestNumber",
+      status: "status",
+    };
+    const sortField =
+      typeof req.query.sortBy === "string" && sortableFields[req.query.sortBy]
+        ? sortableFields[req.query.sortBy]
+        : "preferredPickupDate";
+    const sortDirection = req.query.sortOrder === "desc" ? -1 : 1;
+
     const [total, requests] = await Promise.all([
       CollectionRequest.countDocuments(filter),
-      CollectionRequest.find(filter).sort({ preferredPickupDate: 1, createdAt: -1 })
-        .skip((page - 1) * limit).limit(limit).lean(),
+      CollectionRequest.find(filter)
+        .sort({ [sortField]: sortDirection, createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
     ]);
+
     const customerIds = [...new Set(requests.map((item) => String(item.customer)))];
-    const objectIds = customerIds.filter(mongoose.isValidObjectId).map((id) => new mongoose.Types.ObjectId(id));
-    const users = await mongoose.connection.collection("user").find({
-      $or: [{ _id: { $in: objectIds } }, { _id: { $in: customerIds } }],
-    }, { projection: { name: 1, email: 1, phone: 1 } }).toArray();
+    const objectIds = customerIds
+      .filter(mongoose.isValidObjectId)
+      .map((id) => new mongoose.Types.ObjectId(id));
+    const users = await mongoose.connection.collection("user").find(
+      {
+        $or: [{ _id: { $in: objectIds } }, { _id: { $in: customerIds } }],
+      },
+      { projection: { name: 1, email: 1, phone: 1 } }
+    ).toArray();
     const userMap = new Map(users.map((user) => [String(user._id), user]));
 
     return res.status(200).json({
@@ -99,11 +142,19 @@ router.get("/requests", async (req, res) => {
         ...request,
         customerDetails: userMap.get(String(request.customer)) || null,
       })),
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
     });
   } catch (error) {
     console.error("Operator request list error:", error);
-    return res.status(500).json({ success: false, message: "Failed to load assigned requests." });
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load assigned requests.",
+    });
   }
 });
 
