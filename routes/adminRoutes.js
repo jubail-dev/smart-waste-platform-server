@@ -7,6 +7,7 @@ import CollectionArea from "../models/CollectionArea.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
+import RecyclingCenter from "../models/RecyclingCenter.js";
 
 const router = express.Router();
 
@@ -503,6 +504,98 @@ router.patch("/requests/:id", async (req, res) => {
   } catch (error) {
     console.error("Admin request update error:", error);
     return res.status(500).json({ success: false, message: "Failed to update collection request." });
+  }
+});
+
+
+// ----------------------------------
+// RECYCLING CENTER MANAGEMENT
+// ----------------------------------
+
+router.get("/recycling-centers", async (req, res) => {
+  try {
+    const centers = await RecyclingCenter.find().sort({ centerName: 1 }).lean();
+    return res.status(200).json({ success: true, message: "Recycling centers retrieved successfully.", data: centers });
+  } catch (error) {
+    console.error("Get recycling centers error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve recycling centers." });
+  }
+});
+
+router.post("/recycling-centers", async (req, res) => {
+  try {
+    const { centerName, address = "", cityOrDistrict, description = "", contactPhone = "", isActive = true } = req.body || {};
+    if (typeof centerName !== "string" || !centerName.trim() ||
+        typeof cityOrDistrict !== "string" || !cityOrDistrict.trim() ||
+        typeof address !== "string" || address.length > 300 ||
+        typeof description !== "string" || description.length > 500 ||
+        typeof contactPhone !== "string" || contactPhone.length > 30 ||
+        typeof isActive !== "boolean") {
+      return res.status(400).json({ success: false, message: "Please provide valid recycling center information." });
+    }
+    const center = await RecyclingCenter.create({
+      centerName: centerName.trim(),
+      address: address.trim(),
+      cityOrDistrict: cityOrDistrict.trim(),
+      description: description.trim(),
+      contactPhone: contactPhone.trim(),
+      isActive,
+    });
+    return res.status(201).json({ success: true, message: "Recycling center created successfully.", data: center });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "A recycling center with this name already exists." });
+    console.error("Create recycling center error:", error);
+    return res.status(500).json({ success: false, message: "Failed to create recycling center." });
+  }
+});
+
+router.put("/recycling-centers/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Invalid recycling center ID." });
+    const allowed = ["centerName", "address", "cityOrDistrict", "description", "contactPhone", "isActive"];
+    const updates = {};
+    for (const key of allowed) {
+      if (req.body?.[key] === undefined) continue;
+      const value = req.body[key];
+      if (key === "isActive") {
+        if (typeof value !== "boolean") return res.status(400).json({ success: false, message: "Active status must be true or false." });
+        updates[key] = value;
+      } else {
+        const limits = { centerName: 120, address: 300, cityOrDistrict: 100, description: 500, contactPhone: 30 };
+        if (typeof value !== "string" || (key === "centerName" || key === "cityOrDistrict" ? !value.trim() : false) || value.length > limits[key]) {
+          return res.status(400).json({ success: false, message: "Invalid " + key + "." });
+        }
+        updates[key] = value.trim();
+      }
+    }
+    const center = await RecyclingCenter.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true });
+    if (!center) return res.status(404).json({ success: false, message: "Recycling center not found." });
+    return res.status(200).json({ success: true, message: "Recycling center updated successfully.", data: center });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "A recycling center with this name already exists." });
+    console.error("Update recycling center error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update recycling center." });
+  }
+});
+
+router.delete("/recycling-centers/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Invalid recycling center ID." });
+    const center = await RecyclingCenter.findById(id);
+    if (!center) return res.status(404).json({ success: false, message: "Recycling center not found." });
+    const isUsed = await RecyclingRecord.exists({ recyclingCenter: center.centerName });
+    if (isUsed) {
+      center.isActive = false;
+      await center.save();
+      return res.status(200).json({ success: true, message: "This center is already used in recycling records, so it has been deactivated.", data: center });
+    }
+    await RecyclingCenter.findByIdAndDelete(id);
+    return res.status(200).json({ success: true, message: "Recycling center deleted successfully." });
+  } catch (error) {
+    console.error("Delete recycling center error:", error);
+    return res.status(500).json({ success: false, message: "Failed to delete recycling center." });
   }
 });
 
