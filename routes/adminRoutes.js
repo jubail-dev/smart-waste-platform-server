@@ -357,7 +357,6 @@ router.get("/requests", async (req, res) => {
     if (typeof paymentStatus === "string" && paymentStatus !== "ALL") filter.paymentStatus = paymentStatus;
     if (typeof search === "string" && search.trim()) {
       const escaped = search.trim().replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
-export default router;");
       filter.$or = [
         { requestNumber: { $regex: escaped, $options: "i" } },
         { pickupAddress: { $regex: escaped, $options: "i" } },
