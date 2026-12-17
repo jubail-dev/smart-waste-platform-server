@@ -8,6 +8,7 @@ import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 import WasteCategory from "../models/WasteCategory.js";
 import CollectionArea from "../models/CollectionArea.js";
+import RecyclingRecord from "../models/RecyclingRecord.js";
 
 const router = express.Router();
 
@@ -272,10 +273,14 @@ router.get("/requests/:id", verifyToken, verifyRole("CUSTOMER"), async (req, res
       });
     }
 
+    const recycling = await RecyclingRecord.find({
+      collectionRequest: collectionRequest._id,
+    }).sort({ createdAt: 1 }).lean();
+
     return res.status(200).json({
       success: true,
       message: "Collection request retrieved successfully.",
-      data: collectionRequest,
+      data: { ...collectionRequest, recycling },
     });
   } catch (error) {
     console.error("Customer request details error:", error);
