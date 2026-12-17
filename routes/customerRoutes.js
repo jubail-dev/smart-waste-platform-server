@@ -1,18 +1,29 @@
 
 import express from "express";
-import mongoose from "mongoose";
 import verifyToken from "../middlewares/verifyToken.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 
 const router = express.Router();
 
+const REQUEST_STATUSES = [
+  "REQUESTED",
+  "APPROVED",
+  "REJECTED",
+  "SCHEDULED",
+  "COLLECTED",
+  "AWAITING_PAYMENT",
+  "PAID",
+  "COMPLETED",
+  "CANCELLED",
+];
+
 // Customer Dashboard Overview
 router.get("/dashboard", verifyToken, async (req, res) => {
   try {
     const customerId = req.user.id;
 
-    if (!mongoose.Types.ObjectId.isValid(customerId) && !customerId) {
+    if (!customerId) {
       return res.status(401).json({
         success: false,
         message: "Invalid customer authentication.",
@@ -28,6 +39,7 @@ router.get("/dashboard", verifyToken, async (req, res) => {
       completedCollections,
       wasteSummary,
       paymentSummary,
+      statusCounts,
       recentRequests,
     ] = await Promise.all([
       CollectionRequest.countDocuments(customerFilter),
@@ -75,6 +87,16 @@ router.get("/dashboard", verifyToken, async (req, res) => {
         },
       ]),
 
+      CollectionRequest.aggregate([
+        { $match: customerFilter },
+        {
+          $group: {
+            _id: "$status",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+
       CollectionRequest.find(customerFilter)
         .sort({ createdAt: -1 })
         .limit(5)
@@ -83,6 +105,16 @@ router.get("/dashboard", verifyToken, async (req, res) => {
         )
         .lean(),
     ]);
+
+    const statusOverview = Object.fromEntries(
+      REQUEST_STATUSES.map((status) => [status, 0])
+    );
+
+    statusCounts.forEach(({ _id, count }) => {
+      if (Object.prototype.hasOwnProperty.call(statusOverview, _id)) {
+        statusOverview[_id] = count;
+      }
+    });
 
     return res.status(200).json({
       success: true,
@@ -98,6 +130,7 @@ router.get("/dashboard", verifyToken, async (req, res) => {
           totalAmountPaid:
             paymentSummary[0]?.totalAmountPaid || 0,
         },
+        statusOverview,
         recentRequests,
       },
     });
