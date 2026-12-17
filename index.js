@@ -10,6 +10,7 @@ import verifyToken from "./middlewares/verifyToken.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import operatorRoutes from "./routes/operatorRoutes.js";
+import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
 
 dotenv.config();
 
@@ -26,6 +27,9 @@ app.use(
     credentials: true,
   })
 );
+
+// Stripe requires the unparsed raw request body to verify webhook signatures.
+app.use("/api/stripe", stripeWebhookRoutes);
 
 // Request body middleware
 app.use(express.json());
