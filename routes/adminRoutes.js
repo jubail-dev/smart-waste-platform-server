@@ -518,7 +518,7 @@ const buildAdminListOptions = (query) => ({
   search: typeof query.search === "string" ? query.search.trim().slice(0, 100) : "",
 });
 
-const escapeRegex = (value) => value.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (value) => value.split("").map((character) => ".*+?^\${}()|[]\\".includes(character) ? "\\" + character : character).join("");
 // RECYCLING CENTER MANAGEMENT");
 
 const getAdminUserDetails = async (ids) => {
