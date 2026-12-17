@@ -195,6 +195,64 @@ router.get("/collection-areas", verifyToken, async (req, res) => {
   }
 });
 
+// Get all collection requests belonging to the authenticated customer.
+router.get("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+  try {
+    const requests = await CollectionRequest.find({ customer: req.user.id })
+      .select("requestNumber items areaName pickupAddress preferredPickupDate preferredTimeSlot estimatedFee finalFee status paymentStatus createdAt updatedAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer collection requests retrieved successfully.",
+      data: requests,
+    });
+  } catch (error) {
+    console.error("Customer requests error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve collection requests.",
+    });
+  }
+});
+
+// Get one collection request owned by the authenticated customer.
+router.get("/requests/:id", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid collection request ID.",
+      });
+    }
+
+    const collectionRequest = await CollectionRequest.findOne({
+      _id: req.params.id,
+      customer: req.user.id,
+    }).lean();
+
+    if (!collectionRequest) {
+      return res.status(404).json({
+        success: false,
+        message: "Collection request not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Collection request retrieved successfully.",
+      data: collectionRequest,
+    });
+  } catch (error) {
+    console.error("Customer request details error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve collection request details.",
+    });
+  }
+});
+
 // Create Customer Collection Request
 router.post("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
   try {
