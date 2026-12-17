@@ -543,7 +543,7 @@ router.post(
 
       const checkoutSession = await stripeClient.checkout.sessions.create({
         mode: "payment",
-        payment_method_types: ["card"],
+        allowed_payment_method_types: ["card"],
         client_reference_id: collectionRequest._id.toString(),
         metadata: {
           paymentId: payment._id.toString(),
