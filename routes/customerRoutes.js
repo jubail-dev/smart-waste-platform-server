@@ -2,6 +2,7 @@
 import express from "express";
 import { randomBytes } from "crypto";
 import verifyToken from "../middlewares/verifyToken.js";
+import verifyRole from "../middlewares/verifyRole.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 import WasteCategory from "../models/WasteCategory.js";
@@ -194,7 +195,7 @@ router.get("/collection-areas", verifyToken, async (req, res) => {
 });
 
 // Create Customer Collection Request
-router.post("/requests", verifyToken, async (req, res) => {
+router.post("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
   try {
     const customerId = req.user.id;
 
