@@ -128,4 +128,70 @@ router.get("/requests/:id", async (req, res) => {
   }
 });
 
+
+// Confirm or update the pickup schedule for an assigned request.
+router.patch("/requests/:id/schedule", async (req, res) => {
+  try {
+    const { scheduledPickupDate, scheduledTimeSlot } = req.body || {};
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid request ID." });
+    }
+    if (typeof scheduledPickupDate !== "string" || !scheduledPickupDate.trim() || typeof scheduledTimeSlot !== "string" || !scheduledTimeSlot.trim()) {
+      return res.status(400).json({ success: false, message: "Pickup date and time slot are required." });
+    }
+    const date = new Date(scheduledPickupDate);
+    if (Number.isNaN(date.getTime())) {
+      return res.status(400).json({ success: false, message: "Please provide a valid pickup date." });
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (date < today) {
+      return res.status(400).json({ success: false, message: "Pickup date cannot be in the past." });
+    }
+    const timeSlot = scheduledTimeSlot.trim();
+    if (timeSlot.length > 80) {
+      return res.status(400).json({ success: false, message: "Pickup time slot is too long." });
+    }
+
+    const request = await CollectionRequest.findOne({
+      _id: req.params.id,
+      ...assignedFilter(req.user.id),
+    });
+    if (!request) {
+      return res.status(404).json({ success: false, message: "Assigned request not found." });
+    }
+    if (!["APPROVED", "SCHEDULED"].includes(request.status)) {
+      return res.status(409).json({ success: false, message: "Only approved requests can be scheduled or rescheduled." });
+    }
+
+    request.scheduledPickupDate = date;
+    request.scheduledTimeSlot = timeSlot;
+    request.status = "SCHEDULED";
+    await request.save();
+
+    const Notification = (await import("../models/Notification.js")).default;
+    await Notification.create({
+      recipient: String(request.customer),
+      recipientRole: "CUSTOMER",
+      title: "Pickup schedule confirmed",
+      message: `Your waste collection request ${request.requestNumber} is scheduled for ${date.toLocaleDateString()} (${timeSlot}).`,
+      type: "COLLECTION",
+      relatedRequest: request._id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Pickup schedule saved successfully.",
+      data: {
+        scheduledPickupDate: request.scheduledPickupDate,
+        scheduledTimeSlot: request.scheduledTimeSlot,
+        status: request.status,
+      },
+    });
+  } catch (error) {
+    console.error("Operator pickup scheduling error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save pickup schedule." });
+  }
+});
+
 export default router;
