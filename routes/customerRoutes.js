@@ -196,6 +196,90 @@ router.get("/collection-areas", verifyToken, async (req, res) => {
   }
 });
 
+// Customer profile: expose only the authenticated customer's own account details.
+router.get("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.user.id)) {
+      return res.status(401).json({ success: false, message: "Invalid customer account." });
+    }
+
+    const customer = await mongoose.connection.collection("user").findOne(
+      { _id: new mongoose.Types.ObjectId(req.user.id) },
+      { projection: { name: 1, email: 1, phone: 1, image: 1, createdAt: 1 } }
+    );
+
+    if (!customer) {
+      return res.status(404).json({ success: false, message: "Customer profile was not found." });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer profile retrieved successfully.",
+      data: {
+        id: String(customer._id),
+        name: customer.name || "",
+        email: customer.email || req.user.email || "",
+        phone: customer.phone || "",
+        image: customer.image || "",
+        createdAt: customer.createdAt || null,
+      },
+    });
+  } catch (error) {
+    console.error("Customer profile retrieval error:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve customer profile." });
+  }
+});
+
+// Customers can update their own name and phone number. Email and role remain protected.
+router.patch("/profile", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.user.id)) {
+      return res.status(401).json({ success: false, message: "Invalid customer account." });
+    }
+
+    const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+    const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
+
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ success: false, message: "Name must be between 2 and 80 characters." });
+    }
+
+    if (!phone || phone.length > 25 || !/^[+()\d\s.-]+$/.test(phone) || phone.replace(/\D/g, "").length < 7) {
+      return res.status(400).json({ success: false, message: "Enter a valid phone number." });
+    }
+
+    const customer = await mongoose.connection.collection("user").findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(req.user.id), role: "CUSTOMER" },
+      { $set: { name, phone, updatedAt: new Date() } },
+      {
+        returnDocument: "after",
+        projection: { name: 1, email: 1, phone: 1, image: 1, createdAt: 1 },
+      }
+    );
+
+    const updatedCustomer = customer?.value || customer;
+    if (!updatedCustomer) {
+      return res.status(404).json({ success: false, message: "Customer profile was not found." });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Your profile has been updated successfully.",
+      data: {
+        id: String(updatedCustomer._id),
+        name: updatedCustomer.name || "",
+        email: updatedCustomer.email || req.user.email || "",
+        phone: updatedCustomer.phone || "",
+        image: updatedCustomer.image || "",
+        createdAt: updatedCustomer.createdAt || null,
+      },
+    });
+  } catch (error) {
+    console.error("Customer profile update error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update customer profile." });
+  }
+});
+
 // Get payment history for the authenticated customer.
 router.get("/payments", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
   try {
