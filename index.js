@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
+import verifyToken from "./middlewares/verifyToken.js";
 
 dotenv.config();
 
@@ -15,7 +16,12 @@ const PORT = process.env.PORT || 5000;
 app.use(helmet());
 
 // CORS middleware
-app.use(cors());
+app.use(
+  cors({
+    origin: process.env.CLIENT_SIDE_URL,
+    credentials: true,
+  })
+);
 
 // Request body middleware
 app.use(express.json());
@@ -36,6 +42,15 @@ app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
     message: "Smart Waste Platform API is running!",
+  });
+});
+
+// Protected test route
+app.get("/api/protected", verifyToken, (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Token verified successfully!",
+    user: req.user,
   });
 });
 
