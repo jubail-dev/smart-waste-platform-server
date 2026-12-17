@@ -9,6 +9,7 @@ import mongoose from "mongoose";
 import verifyToken from "./middlewares/verifyToken.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import operatorRoutes from "./routes/operatorRoutes.js";
 
 dotenv.config();
 
@@ -62,6 +63,7 @@ app.use("/api/customer", customerRoutes);
 
 // Admin routes
 app.use("/api/admin", adminRoutes);
+app.use("/api/operator", operatorRoutes);
 
 // Connect to MongoDB and start server
 const startServer = async () => {
