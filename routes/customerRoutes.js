@@ -195,6 +195,39 @@ router.get("/collection-areas", verifyToken, async (req, res) => {
   }
 });
 
+// Get payment history for the authenticated customer.
+router.get("/payments", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
+  try {
+    const payments = await Payment.find({ customer: req.user.id })
+      .populate("collectionRequest", "requestNumber status paymentStatus")
+      .sort({ paidAt: -1, createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer payment history retrieved successfully.",
+      data: payments.map((payment) => ({
+        _id: payment._id,
+        requestNumber: payment.collectionRequest?.requestNumber || "Request unavailable",
+        requestId: payment.collectionRequest?._id || null,
+        transactionId: payment.transactionId || payment.stripePaymentIntentId || payment.stripeCheckoutSessionId || "",
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+        status: payment.status,
+        paidAt: payment.paidAt,
+        createdAt: payment.createdAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Customer payment history error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve payment history.",
+    });
+  }
+});
+
 // Get all collection requests belonging to the authenticated customer.
 router.get("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
   try {
