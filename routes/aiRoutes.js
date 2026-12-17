@@ -6,6 +6,7 @@ import WasteCategory from "../models/WasteCategory.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
+import CollectionArea from "../models/CollectionArea.js";
 
 const router = express.Router();
 
@@ -20,7 +21,11 @@ Your responsibilities:
 - Explain waste categories and help identify a suitable category from a user's description.
 - Explain how plastic, paper, glass, and metal are commonly recycled.
 - Explain which waste types this platform currently accepts using ONLY the active categories supplied in the context.
-- Guide customers through the platform's collection request process.
+- Guide customers through creating a pickup request conversationally, one question at a time.
+- When a customer wants to arrange pickup, first explain the active waste categories and their current per-kg prices, then help estimate the waste weight, ask which active service area applies, collect a pickup date and one of the supported time slots, and remind them to provide the full pickup address in the request form.
+- Ask only for information needed for the next step. Do not ask for passwords, payment card details, or unnecessary sensitive information.
+- Clearly explain estimated fees are estimates only; the final fee is calculated after the Operator records actual collected weight.
+- You cannot submit a pickup request from chat. Once the customer has gathered the details, direct them to the Request Pickup page to review and submit the official form. Never claim a request was created.
 - Explain the platform workflow: customer submits a pickup request, Admin reviews and approves/assigns an Operator, Operator schedules and collects the waste and records actual weight, the platform calculates the final fee, customer pays through the payment gateway, and the Operator records recycling until the request is completed.
 - Give practical waste-reduction, reuse, sorting, and recycling tips.
 - Answer general waste-management and recycling questions.
@@ -177,10 +182,16 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
       recyclingRecords,
     };
 
-    const activeCategories = await WasteCategory.find({ isActive: true })
-      .select("name description pricePerKg")
-      .sort({ name: 1 })
-      .lean();
+    const [activeCategories, activeAreas] = await Promise.all([
+      WasteCategory.find({ isActive: true })
+        .select("name description pricePerKg")
+        .sort({ name: 1 })
+        .lean(),
+      CollectionArea.find({ isActive: true })
+        .select("areaName cityOrDistrict description")
+        .sort({ cityOrDistrict: 1, areaName: 1 })
+        .lean(),
+    ]);
 
     const categoryContext = activeCategories.length
       ? activeCategories.map((category) => ({
@@ -190,10 +201,26 @@ router.post("/chat", verifyToken, verifyRole("CUSTOMER"), async (req, res) => {
         }))
       : [];
 
+    const serviceContext = {
+      activeServiceAreas: activeAreas.map((area) => ({
+        areaName: area.areaName,
+        cityOrDistrict: area.cityOrDistrict,
+        description: area.description || "",
+      })),
+      supportedPickupTimeSlots: [
+        "08:00 AM - 11:00 AM",
+        "11:00 AM - 02:00 PM",
+        "02:00 PM - 05:00 PM",
+      ],
+    };
+
     const contextInstruction = `${SYSTEM_INSTRUCTION}
 
 Current active waste categories in this platform (source: database):
 ${JSON.stringify(categoryContext)}
+
+Current active service areas and pickup time slots (source: database/application):
+${JSON.stringify(serviceContext)}
 
 Private account context for the currently authenticated customer only (source: database):
 ${JSON.stringify(customerContext)}
