@@ -1,5 +1,6 @@
 
 import express from "express";
+import mongoose from "mongoose";
 import { randomBytes } from "crypto";
 import verifyToken from "../middlewares/verifyToken.js";
 import verifyRole from "../middlewares/verifyRole.js";
@@ -369,5 +370,173 @@ router.post("/requests", verifyToken, verifyRole("CUSTOMER"), async (req, res) =
     });
   }
 });
+
+
+// Create or resume a Stripe Checkout Session for the customer's collected request.
+router.post(
+  "/requests/:id/pay",
+  verifyToken,
+  verifyRole("CUSTOMER"),
+  async (req, res) => {
+    let payment;
+
+    try {
+      const customerId = req.user.id;
+      const { id } = req.params;
+
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid collection request ID.",
+        });
+      }
+
+      if (!process.env.STRIPE_SECRET_KEY) {
+        return res.status(503).json({
+          success: false,
+          message: "Stripe payment is not configured on the server.",
+        });
+      }
+
+      const collectionRequest = await CollectionRequest.findOne({
+        _id: id,
+        customer: customerId,
+      });
+
+      if (!collectionRequest) {
+        return res.status(404).json({
+          success: false,
+          message: "Collection request not found.",
+        });
+      }
+
+      if (collectionRequest.status === "PAID" || collectionRequest.paymentStatus === "PAID") {
+        return res.status(409).json({
+          success: false,
+          message: "This collection request has already been paid.",
+        });
+      }
+
+      if (collectionRequest.status !== "AWAITING_PAYMENT" ||
+          !Number.isFinite(collectionRequest.finalFee) ||
+          collectionRequest.finalFee <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Payment is available only after the operator calculates the final fee.",
+        });
+      }
+
+      const stripe = (await import("stripe")).default;
+      const stripeClient = new stripe(process.env.STRIPE_SECRET_KEY);
+
+      payment = await Payment.findOne({
+        collectionRequest: collectionRequest._id,
+        customer: customerId,
+      });
+
+      if (payment?.status === "PAID") {
+        return res.status(409).json({
+          success: false,
+          message: "This collection request has already been paid.",
+        });
+      }
+
+      if (payment?.stripeCheckoutSessionId && payment.status === "PENDING") {
+        const previousSession = await stripeClient.checkout.sessions.retrieve(
+          payment.stripeCheckoutSessionId
+        );
+
+        if (previousSession.status === "open" && previousSession.url) {
+          return res.status(200).json({
+            success: true,
+            message: "Your existing Stripe Checkout Session is ready.",
+            data: { checkoutUrl: previousSession.url },
+          });
+        }
+      }
+
+      if (!payment) {
+        payment = await Payment.create({
+          collectionRequest: collectionRequest._id,
+          customer: customerId,
+          amount: Number(collectionRequest.finalFee.toFixed(2)),
+          currency: "bdt",
+          paymentMethod: "stripe",
+          status: "PENDING",
+        });
+      } else {
+        payment.amount = Number(collectionRequest.finalFee.toFixed(2));
+        payment.currency = "bdt";
+        payment.status = "PENDING";
+        payment.stripeCheckoutSessionId = undefined;
+        await payment.save();
+      }
+
+      const clientUrl = process.env.CLIENT_SIDE_URL?.replace(/\/$/, "");
+
+      if (!clientUrl) {
+        return res.status(500).json({
+          success: false,
+          message: "Client application URL is not configured.",
+        });
+      }
+
+      const amountInPoisha = Math.round(payment.amount * 100);
+
+      const checkoutSession = await stripeClient.checkout.sessions.create({
+        mode: "payment",
+        payment_method_types: ["card"],
+        client_reference_id: collectionRequest._id.toString(),
+        metadata: {
+          paymentId: payment._id.toString(),
+          collectionRequestId: collectionRequest._id.toString(),
+          customerId,
+          requestNumber: collectionRequest.requestNumber,
+        },
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "bdt",
+              unit_amount: amountInPoisha,
+              product_data: {
+                name: "Waste Collection Service",
+                description: "Payment for request " + collectionRequest.requestNumber,
+              },
+            },
+          },
+        ],
+        success_url: clientUrl + "/dashboard/payments/success?session_id={CHECKOUT_SESSION_ID}",
+        cancel_url: clientUrl + "/dashboard/payments/cancel",
+      });
+
+      payment.stripeCheckoutSessionId = checkoutSession.id;
+      await payment.save();
+
+      collectionRequest.paymentStatus = "PENDING";
+      await collectionRequest.save();
+
+      return res.status(201).json({
+        success: true,
+        message: "Stripe Checkout Session created successfully.",
+        data: { checkoutUrl: checkoutSession.url },
+      });
+    } catch (error) {
+      console.error("Create Stripe Checkout Session error:", error);
+
+      if (payment && payment.status !== "PAID") {
+        payment.status = "FAILED";
+        await payment.save().catch((saveError) => {
+          console.error("Payment status update error:", saveError);
+        });
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to start Stripe Checkout. Please try again.",
+      });
+    }
+  }
+);
 
 export default router;
