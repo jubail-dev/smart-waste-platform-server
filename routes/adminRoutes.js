@@ -103,9 +103,14 @@ router.get("/dashboard", async (req, res) => {
         { $sort: { totalWeight: -1, _id: 1 } },
       ]).toArray(),
       recyclingRecords.aggregate([
-        { $match: { recyclingCenter: { $type: "string", $ne: "" } } },
         { $group: {
-          _id: "$recyclingCenter",
+          _id: {
+            $cond: [
+              { $eq: [{ $ifNull: ["$recyclingCenter", ""] }, ""] },
+              "Center not selected",
+              "$recyclingCenter",
+            ],
+          },
           totalActualWeight: { $sum: "$actualWeightKg" },
           totalRecyclableWeight: { $sum: "$recyclableWeightKg" },
           totalNonRecyclableWeight: { $sum: "$nonRecyclableWeightKg" },
