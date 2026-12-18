@@ -33,6 +33,7 @@ router.get("/dashboard", async (req, res) => {
       recycledTotals,
       revenueTotals,
       monthlyRequests,
+      monthlyWasteCollection,
       monthlyRevenue,
       categoryDistribution,
       statusDistribution,
@@ -64,6 +65,22 @@ router.get("/dashboard", async (req, res) => {
         { $group: {
           _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
           count: { $sum: 1 },
+        } },
+        { $sort: { _id: 1 } },
+      ]).toArray(),
+      requests.aggregate([
+        { $match: { collectionDate: { $gte: new Date(new Date().getFullYear(), new Date().getMonth() - 5, 1), $ne: null } } },
+        { $unwind: "$items" },
+        { $match: { "items.actualWeightKg": { $gt: 0 } } },
+        { $group: {
+          _id: { $dateToString: { format: "%Y-%m", date: "$collectionDate" } },
+          totalWeight: { $sum: "$items.actualWeightKg" },
+          collectionRequests: { $addToSet: "$_id" },
+        } },
+        { $project: {
+          _id: 1,
+          total: { $round: ["$totalWeight", 2] },
+          requestCount: { $size: "$collectionRequests" },
         } },
         { $sort: { _id: 1 } },
       ]).toArray(),
