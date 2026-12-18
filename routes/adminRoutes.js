@@ -353,21 +353,50 @@ router.get("/requests", async (req, res) => {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
     const { status, paymentStatus, search } = req.query;
+    const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy : "createdAt";
+    const sortOrder = req.query.sortOrder === "asc" ? 1 : -1;
+    const allowedStatuses = ["ALL", "REQUESTED", "APPROVED", "REJECTED", "SCHEDULED", "COLLECTED", "AWAITING_PAYMENT", "PAID", "COMPLETED", "CANCELLED"];
+    const allowedPaymentStatuses = ["ALL", "UNPAID", "PENDING", "PAID", "FAILED"];
+    const allowedSortFields = ["createdAt", "preferredPickupDate", "requestNumber", "estimatedFee", "status", "paymentStatus"];
+
+    if (typeof status === "string" && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid request status filter." });
+    }
+    if (typeof paymentStatus === "string" && !allowedPaymentStatuses.includes(paymentStatus)) {
+      return res.status(400).json({ success: false, message: "Invalid payment status filter." });
+    }
+    if (!allowedSortFields.includes(sortBy)) {
+      return res.status(400).json({ success: false, message: "Invalid request sorting field." });
+    }
+
     const filter = {};
     if (typeof status === "string" && status !== "ALL") filter.status = status;
     if (typeof paymentStatus === "string" && paymentStatus !== "ALL") filter.paymentStatus = paymentStatus;
+
     if (typeof search === "string" && search.trim()) {
-      const escaped = search.trim().replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+      const escaped = search.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchRegex = new RegExp(escaped, "i");
+      const matchingCustomers = await mongoose.connection.collection("user").find(
+        { $or: [{ name: searchRegex }, { email: searchRegex }] },
+        { projection: { _id: 1 } }
+      ).toArray();
+      const matchingCustomerIds = matchingCustomers.flatMap((user) => [
+        String(user._id),
+        ...(mongoose.isValidObjectId(String(user._id)) ? [new mongoose.Types.ObjectId(String(user._id))] : []),
+      ]);
+
       filter.$or = [
-        { requestNumber: { $regex: escaped, $options: "i" } },
-        { pickupAddress: { $regex: escaped, $options: "i" } },
-        { areaName: { $regex: escaped, $options: "i" } },
+        { requestNumber: searchRegex },
+        { pickupAddress: searchRegex },
+        { areaName: searchRegex },
+        ...(matchingCustomerIds.length ? [{ customer: { $in: matchingCustomerIds } }] : []),
       ];
     }
 
+    const sort = { [sortBy]: sortOrder, _id: sortOrder };
     const [total, requests] = await Promise.all([
       CollectionRequest.countDocuments(filter),
-      CollectionRequest.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      CollectionRequest.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
     ]);
 
     const userIds = [...new Set(requests.flatMap((request) => [String(request.customer), ...(request.assignedOperator ? [String(request.assignedOperator)] : [])]))];
