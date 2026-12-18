@@ -35,6 +35,7 @@ router.get("/dashboard", async (req, res) => {
       monthlyRequests,
       monthlyWasteCollection,
       areaWiseCollection,
+      recyclingCenterPerformance,
       monthlyRevenue,
       categoryDistribution,
       statusDistribution,
@@ -60,6 +61,26 @@ router.get("/dashboard", async (req, res) => {
       payments.aggregate([
         { $match: { status: "PAID" } },
         { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]).toArray(),
+      recyclingRecords.aggregate([
+        { $match: { recyclingCenter: { $type: "string", $ne: "" } } },
+        { $group: {
+          _id: "$recyclingCenter",
+          totalActualWeight: { $sum: "$actualWeightKg" },
+          totalRecyclableWeight: { $sum: "$recyclableWeightKg" },
+          totalNonRecyclableWeight: { $sum: "$nonRecyclableWeightKg" },
+          totalRecords: { $sum: 1 },
+          processedRecords: { $sum: { $cond: [{ $eq: ["$processingStatus", "PROCESSED"] }, 1, 0] } },
+        } },
+        { $project: {
+          _id: 1,
+          totalActualWeight: { $round: ["$totalActualWeight", 2] },
+          totalRecyclableWeight: { $round: ["$totalRecyclableWeight", 2] },
+          totalNonRecyclableWeight: { $round: ["$totalNonRecyclableWeight", 2] },
+          totalRecords: 1,
+          processedRecords: 1,
+        } },
+        { $sort: { totalRecyclableWeight: -1, _id: 1 } },
       ]).toArray(),
       requests.aggregate([
         { $match: { createdAt: { $gte: new Date(new Date().getFullYear(), new Date().getMonth() - 5, 1) } } },
@@ -147,6 +168,7 @@ router.get("/dashboard", async (req, res) => {
           monthlyRequests,
           monthlyWasteCollection,
           areaWiseCollection,
+          recyclingCenterPerformance,
           monthlyRevenue,
           categoryDistribution,
           recycling: [
