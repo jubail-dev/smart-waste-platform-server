@@ -34,6 +34,7 @@ router.get("/dashboard", async (req, res) => {
       revenueTotals,
       monthlyRequests,
       monthlyWasteCollection,
+      areaWiseCollection,
       monthlyRevenue,
       categoryDistribution,
       statusDistribution,
@@ -84,6 +85,22 @@ router.get("/dashboard", async (req, res) => {
         } },
         { $sort: { _id: 1 } },
       ]).toArray(),
+      requests.aggregate([
+        { $match: { collectionDate: { $ne: null }, items: { $exists: true, $ne: [] } } },
+        { $unwind: "$items" },
+        { $match: { "items.actualWeightKg": { $gt: 0 } } },
+        { $group: {
+          _id: { $ifNull: ["$areaName", "Unknown Area"] },
+          totalWeight: { $sum: "$items.actualWeightKg" },
+          collectionRequests: { $addToSet: "$_id" },
+        } },
+        { $project: {
+          _id: 1,
+          totalWeight: { $round: ["$totalWeight", 2] },
+          requestCount: { $size: "$collectionRequests" },
+        } },
+        { $sort: { totalWeight: -1, _id: 1 } },
+      ]).toArray(),
       payments.aggregate([
         { $match: { status: "PAID", createdAt: { $gte: new Date(new Date().getFullYear(), new Date().getMonth() - 5, 1) } } },
         { $group: {
@@ -129,6 +146,7 @@ router.get("/dashboard", async (req, res) => {
         charts: {
           monthlyRequests,
           monthlyWasteCollection,
+          areaWiseCollection,
           monthlyRevenue,
           categoryDistribution,
           recycling: [
