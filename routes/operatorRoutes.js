@@ -465,9 +465,9 @@ router.patch("/requests/:id/recycling", async (req, res) => {
       if (!Number.isFinite(recyclable) || !Number.isFinite(nonRecyclable) || recyclable < 0 || nonRecyclable < 0) {
         return res.status(400).json({ success: false, message: "Recycling weights must be valid non-negative numbers." });
       }
-      if (typeof entry.recyclingCenter !== "string" || entry.recyclingCenter.length > 200 ||
+      if (typeof entry.recyclingCenter !== "string" || !entry.recyclingCenter.trim() || entry.recyclingCenter.length > 200 ||
           typeof entry.notes !== "string" || entry.notes.length > 1000) {
-        return res.status(400).json({ success: false, message: "Recycling center or notes are invalid." });
+        return res.status(400).json({ success: false, message: "Select an active recycling center and provide valid notes." });
       }
       if (!["PENDING", "PROCESSED"].includes(entry.processingStatus)) {
         return res.status(400).json({ success: false, message: "Processing status must be PENDING or PROCESSED." });
@@ -478,6 +478,19 @@ router.patch("/requests/:id/recycling", async (req, res) => {
         recyclingCenter: entry.recyclingCenter.trim(),
         notes: entry.notes.trim(),
         processingStatus: entry.processingStatus,
+      });
+    }
+
+    const selectedCenterNames = [...new Set([...submitted.values()].map((value) => value.recyclingCenter))];
+    const activeCenters = await RecyclingCenter.find({
+      centerName: { $in: selectedCenterNames },
+      isActive: true,
+    }).select("centerName").lean();
+    const activeCenterNames = new Set(activeCenters.map((center) => center.centerName));
+    if (selectedCenterNames.some((centerName) => !activeCenterNames.has(centerName))) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more selected recycling centers are unavailable. Choose an active center.",
       });
     }
 
