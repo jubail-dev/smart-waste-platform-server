@@ -128,6 +128,7 @@ router.get("/dashboard", async (req, res) => {
         },
         charts: {
           monthlyRequests,
+          monthlyWasteCollection,
           monthlyRevenue,
           categoryDistribution,
           recycling: [
