@@ -481,13 +481,14 @@ router.patch("/requests/:id/recycling", async (req, res) => {
       });
     }
 
-    const selectedCenterNames = [...new Set([...submitted.values()].map((value) => value.recyclingCenter))];
+    const selectedCenterNames = [...submitted.values()]
+      .map((value) => value.recyclingCenter)
+      .filter((centerName, index, values) => values.indexOf(centerName) === index);
     const activeCenters = await RecyclingCenter.find({
       centerName: { $in: selectedCenterNames },
       isActive: true,
     }).select("centerName").lean();
-    const activeCenterNames = new Set(activeCenters.map((center) => center.centerName));
-    if (selectedCenterNames.some((centerName) => !activeCenterNames.has(centerName))) {
+    if (selectedCenterNames.some((centerName) => !activeCenters.some((center) => center.centerName === centerName))) {
       return res.status(400).json({
         success: false,
         message: "One or more selected recycling centers are unavailable. Choose an active center.",
