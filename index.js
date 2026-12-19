@@ -13,6 +13,7 @@ import operatorRoutes from "./routes/operatorRoutes.js";
 import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
 
 dotenv.config();
 
@@ -66,6 +67,9 @@ app.get("/api/protected", verifyToken, (req, res) => {
 
 // Public routes
 app.use("/api/public", publicRoutes);
+
+// Authenticated image uploads (Cloudinary)
+app.use("/api/uploads", uploadRoutes);
 
 // Customer routes
 app.use("/api/customer", customerRoutes);
