@@ -8,11 +8,15 @@ import verifyRole from "../middlewares/verifyRole.js";
 const router = express.Router();
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const allowedSignatures = [
-  { mime: "image/jpeg", matches: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
-  { mime: "image/png", matches: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
-  { mime: "image/webp", matches: (buffer) => buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP" },
+  { mime: "image/jpeg", formats: ["jpg", "jpeg"], matches: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
+  { mime: "image/png", formats: ["png"], matches: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  { mime: "image/webp", formats: ["webp"], matches: (buffer) => buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP" },
+  { mime: "image/gif", formats: ["gif"], matches: (buffer) => ["GIF87a", "GIF89a"].includes(buffer.toString("ascii", 0, 6)) },
+  { mime: "image/bmp", formats: ["bmp"], matches: (buffer) => buffer.toString("ascii", 0, 2) === "BM" },
+  { mime: "image/x-ms-bmp", formats: ["bmp"], matches: (buffer) => buffer.toString("ascii", 0, 2) === "BM" },
+  { mime: "image/tiff", formats: ["tif", "tiff"], matches: (buffer) => buffer.toString("ascii", 0, 4) === "II*\\u0000" || buffer.toString("ascii", 0, 4) === "MM\\u0000*" },
+  { mime: "image/avif", formats: ["avif"], matches: (buffer) => buffer.toString("ascii", 4, 12) === "ftypavif" || buffer.toString("ascii", 4, 12) === "ftypavis" },
 ];
 
 const storage = multer.memoryStorage();
@@ -20,8 +24,9 @@ const upload = multer({
   storage,
   limits: { fileSize: MAX_IMAGE_SIZE, files: 1 },
   fileFilter: (req, file, callback) => {
-    if (!allowedMimeTypes.has(file.mimetype)) {
-      return callback(new Error("Only JPG, PNG and WEBP images are allowed."));
+    const supportedImage = allowedSignatures.some((item) => item.mime === file.mimetype);
+    if (!supportedImage) {
+      return callback(new Error("Supported formats: JPG, PNG, WebP, GIF, BMP, TIFF and AVIF."));
     }
     return callback(null, true);
   },
@@ -46,7 +51,7 @@ const uploadToCloudinary = (file, folder) =>
       {
         folder: `smart-waste-platform/${folder}`,
         resource_type: "image",
-        allowed_formats: ["jpg", "jpeg", "png", "webp"],
+        allowed_formats: ["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "avif"],
         transformation: [{ quality: "auto", fetch_format: "auto" }],
       },
       (error, result) => {
@@ -66,9 +71,9 @@ const uploadImage = (folder, persistProfile = false) => async (req, res) => {
       return res.status(400).json({ success: false, message: "Please select an image to upload." });
     }
 
-    const signature = allowedSignatures.find((item) => item.mime === req.file.mimetype);
-    if (!signature || !signature.matches(req.file.buffer)) {
-      return res.status(400).json({ success: false, message: "The uploaded file is not a valid JPG, PNG or WEBP image." });
+    const signature = allowedSignatures.find((item) => item.mime === req.file.mimetype && item.matches(req.file.buffer));
+    if (!signature) {
+      return res.status(400).json({ success: false, message: "The file content does not match a supported image format." });
     }
 
     configureCloudinary();
