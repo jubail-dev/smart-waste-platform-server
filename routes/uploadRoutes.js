@@ -15,7 +15,7 @@ const allowedSignatures = [
   { mime: "image/gif", formats: ["gif"], matches: (buffer) => ["GIF87a", "GIF89a"].includes(buffer.toString("ascii", 0, 6)) },
   { mime: "image/bmp", formats: ["bmp"], matches: (buffer) => buffer.toString("ascii", 0, 2) === "BM" },
   { mime: "image/x-ms-bmp", formats: ["bmp"], matches: (buffer) => buffer.toString("ascii", 0, 2) === "BM" },
-  { mime: "image/tiff", formats: ["tif", "tiff"], matches: (buffer) => buffer.toString("ascii", 0, 4) === "II*\\u0000" || buffer.toString("ascii", 0, 4) === "MM\\u0000*" },
+  { mime: "image/tiff", formats: ["tif", "tiff"], matches: (buffer) => buffer.toString("ascii", 0, 4) === "II*\0" || buffer.toString("ascii", 0, 4) === "MM\0*" },
   { mime: "image/avif", formats: ["avif"], matches: (buffer) => buffer.toString("ascii", 4, 12) === "ftypavif" || buffer.toString("ascii", 4, 12) === "ftypavis" },
 ];
 
