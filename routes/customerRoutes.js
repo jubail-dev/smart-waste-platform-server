@@ -703,6 +703,13 @@ router.post(
         data: { checkoutUrl: checkoutSession.url },
       });
     } catch (error) {
+      if (error?.code === 11000 && error?.keyPattern?.collectionRequest) {
+        return res.status(409).json({
+          success: false,
+          message: "A payment is already being initialized for this collection request. Please retry shortly.",
+        });
+      }
+
       console.error("Create Stripe Checkout Session error:", error);
 
       if (payment && payment.status !== "PAID") {
