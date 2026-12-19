@@ -14,6 +14,7 @@ import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 
 dotenv.config();
 
@@ -70,6 +71,9 @@ app.use("/api/public", publicRoutes);
 
 // Authenticated image uploads (Cloudinary)
 app.use("/api/uploads", uploadRoutes);
+
+// Authenticated notifications for Admin, Operator, and Customer
+app.use("/api/notifications", notificationRoutes);
 
 // Customer routes
 app.use("/api/customer", customerRoutes);
