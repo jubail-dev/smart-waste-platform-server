@@ -45,6 +45,13 @@ const limiter = rateLimit({
   limit: 100,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  skip: (req) => req.path.startsWith("/notifications"),
+  handler: (req, res) => {
+    return res.status(429).json({
+      success: false,
+      message: "Too many API requests. Please wait a moment and try again.",
+    });
+  },
 });
 
 app.use("/api", limiter);
