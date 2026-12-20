@@ -8,6 +8,7 @@ import CollectionRequest from "../models/CollectionRequest.js";
 import Payment from "../models/Payment.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
 import RecyclingCenter from "../models/RecyclingCenter.js";
+import Notification from "../models/Notification.js";
 
 const router = express.Router();
 
@@ -431,8 +432,18 @@ router.delete("/areas/:id", async (req, res) => {
 // ----------------------------------
 
 const notifyUser = async ({ recipient, recipientRole, title, message, relatedRequest }) => {
-  const { default: Notification } = await import("../models/Notification.js");
-  await Notification.create({ recipient: String(recipient), recipientRole, title, message, type: "REQUEST", relatedRequest });
+  try {
+    await Notification.create({
+      recipient: String(recipient),
+      recipientRole,
+      title,
+      message,
+      type: "REQUEST",
+      relatedRequest,
+    });
+  } catch (error) {
+    console.error("Admin action notification creation failed:", error);
+  }
 };
 
 const getUserById = async (id) => {
@@ -620,7 +631,7 @@ router.patch("/requests/:id", async (req, res) => {
           relatedRequest: request._id,
         });
       }
-      return res.status(200).json({ success: true, message: "Request rejected and customer notified.", data: request });
+      return res.status(200).json({ success: true, message: "Request rejected successfully.", data: request });
     }
 
     return res.status(400).json({ success: false, message: "Unsupported request action." });
