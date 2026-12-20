@@ -378,6 +378,48 @@ router.get("/requests/:id", async (req, res) => {
   }
 });
 
+// Cancel a customer's own request while it is still eligible for cancellation.
+router.patch("/requests/:id/cancel", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: "Invalid collection request ID." });
+    }
+
+    const cancelledRequest = await CollectionRequest.findOneAndUpdate(
+      {
+        _id: id,
+        customer: req.user.id,
+        status: { $in: ["REQUESTED", "APPROVED", "SCHEDULED"] },
+      },
+      { $set: { status: "CANCELLED" } },
+      { new: true, runValidators: true }
+    ).select("requestNumber status paymentStatus updatedAt").lean();
+
+    if (!cancelledRequest) {
+      const existingRequest = await CollectionRequest.findOne({
+        _id: id,
+        customer: req.user.id,
+      }).select("status").lean();
+
+      if (!existingRequest) {
+        return res.status(404).json({ success: false, message: "Collection request not found." });
+      }
+
+      return res.status(409).json({ success: false, message: "This request can no longer be cancelled." });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Your collection request has been cancelled successfully.",
+      data: cancelledRequest,
+    });
+  } catch (error) {
+    console.error("Customer request cancellation error:", error);
+    return res.status(500).json({ success: false, message: "Failed to cancel the collection request." });
+  }
+});
 // Create Customer Collection Request
 router.post("/requests", async (req, res) => {
   try {
