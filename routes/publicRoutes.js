@@ -8,7 +8,7 @@ const router = express.Router();
 router.get("/waste-categories", async (req, res) => {
   try {
     const categories = await WasteCategory.find({ isActive: true })
-      .select("name description image pricePerKg")
+      .select("name description image pricePerKg acceptedWasteExamples")
       .sort({ name: 1 })
       .lean();
 
