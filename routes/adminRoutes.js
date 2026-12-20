@@ -197,6 +197,27 @@ router.get("/dashboard", async (req, res) => {
 // WASTE CATEGORY MANAGEMENT
 // ----------------------------------
 
+const normalizeAcceptedWasteExamples = (value) => {
+  if (value === undefined) return { valid: true, values: undefined };
+  if (!Array.isArray(value) || value.length > 20) return { valid: false };
+
+  const values = [];
+  const seen = new Set();
+  for (const example of value) {
+    if (typeof example !== "string" || !example.trim() || example.trim().length > 60) {
+      return { valid: false };
+    }
+    const normalized = example.trim();
+    const key = normalized.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      values.push(normalized);
+    }
+  }
+
+  return { valid: true, values };
+};
+
 // Get all categories
 router.get("/categories", async (req, res) => {
   try {
@@ -215,7 +236,11 @@ router.get("/categories", async (req, res) => {
 // Create category
 router.post("/categories", async (req, res) => {
   try {
-    const { name, description, image, pricePerKg, isActive } = req.body;
+    const { name, description, image, pricePerKg, isActive, acceptedWasteExamples } = req.body;
+    const acceptedExamples = normalizeAcceptedWasteExamples(acceptedWasteExamples);
+    if (!acceptedExamples.valid) {
+      return res.status(400).json({ success: false, message: "Provide up to 20 valid accepted waste examples (maximum 60 characters each)." });
+    }
     if (
       typeof name !== "string" || !name.trim() ||
       typeof description !== "string" || !description.trim() ||
@@ -230,6 +255,7 @@ router.post("/categories", async (req, res) => {
       description: description.trim(),
       image: image.trim(),
       pricePerKg: Number(pricePerKg),
+      acceptedWasteExamples: acceptedExamples.values ?? [],
       isActive: typeof isActive === "boolean" ? isActive : true,
     });
     return res.status(201).json({ success: true, message: "Category created successfully.", data: category });
@@ -249,8 +275,15 @@ router.put("/categories/:id", async (req, res) => {
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({ success: false, message: "Invalid category ID." });
     }
-    const { name, description, image, pricePerKg, isActive } = req.body;
+    const { name, description, image, pricePerKg, isActive, acceptedWasteExamples } = req.body;
     const updates = {};
+    if (acceptedWasteExamples !== undefined) {
+      const acceptedExamples = normalizeAcceptedWasteExamples(acceptedWasteExamples);
+      if (!acceptedExamples.valid) {
+        return res.status(400).json({ success: false, message: "Provide up to 20 valid accepted waste examples (maximum 60 characters each)." });
+      }
+      updates.acceptedWasteExamples = acceptedExamples.values;
+    }
     if (name !== undefined) {
       if (typeof name !== "string" || !name.trim()) return res.status(400).json({ success: false, message: "Category name is invalid." });
       updates.name = name.trim();
