@@ -670,8 +670,14 @@ router.get("/recycling-records", async (req, res) => {
   try {
     const { page, limit, search } = buildAdminListOptions(req.query);
     const status = typeof req.query.status === "string" ? req.query.status : "ALL";
+    const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy : "updatedAt";
+    const sortOrder = req.query.sortOrder === "asc" ? 1 : req.query.sortOrder === "desc" ? -1 : null;
+    const sortFields = { updatedAt: "updatedAt", categoryName: "categoryName", actualWeightKg: "actualWeightKg", status: "processingStatus" };
     if (!["ALL", "PENDING", "PROCESSED"].includes(status)) {
       return res.status(400).json({ success: false, message: "Invalid recycling processing status." });
+    }
+    if (!sortFields[sortBy] || sortOrder === null) {
+      return res.status(400).json({ success: false, message: "Invalid recycling sort option." });
     }
 
     const filter = {};
@@ -691,7 +697,7 @@ router.get("/recycling-records", async (req, res) => {
       RecyclingRecord.countDocuments(filter),
       RecyclingRecord.find(filter)
         .populate("collectionRequest", "requestNumber customer pickupAddress areaName status paymentStatus")
-        .sort({ updatedAt: -1, createdAt: -1 })
+        .sort({ [sortFields[sortBy]]: sortOrder, createdAt: sortOrder })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
