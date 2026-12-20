@@ -16,6 +16,21 @@ const wasteCategorySchema = new mongoose.Schema(
       trim: true,
     },
 
+    acceptedWasteExamples: {
+      type: [
+        {
+          type: String,
+          trim: true,
+          maxlength: [60, "Each accepted waste example must be 60 characters or fewer"],
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (examples) => examples.length <= 20,
+        message: "A category can have at most 20 accepted waste examples",
+      },
+    },
+
     image: {
       type: String,
       required: [true, "Category image is required"],
