@@ -5,11 +5,20 @@ import verifyRole from "../middlewares/verifyRole.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
 import RecyclingCenter from "../models/RecyclingCenter.js";
+import Notification from "../models/Notification.js";
 
 const router = express.Router();
 router.use(verifyToken, verifyRole("OPERATOR"));
 
 const assignedFilter = (operatorId) => ({ assignedOperator: String(operatorId) });
+
+const createNotificationSafely = async (notification) => {
+  try {
+    await Notification.create(notification);
+  } catch (error) {
+    console.error("Operator action notification creation failed:", error);
+  }
+};
 
 const getCustomerDetails = async (customerId) => {
   const users = mongoose.connection.collection("user");
@@ -221,8 +230,7 @@ router.patch("/requests/:id/schedule", async (req, res) => {
     request.status = "SCHEDULED";
     await request.save();
 
-    const Notification = (await import("../models/Notification.js")).default;
-    await Notification.create({
+    await createNotificationSafely({
       recipient: String(request.customer),
       recipientRole: "CUSTOMER",
       title: "Pickup schedule confirmed",
@@ -305,8 +313,7 @@ router.patch("/requests/:id/collection", async (req, res) => {
     request.finalFee = null;
     await request.save();
 
-    const Notification = (await import("../models/Notification.js")).default;
-    await Notification.create({
+    await createNotificationSafely({
       recipient: String(request.customer),
       recipientRole: "CUSTOMER",
       title: "Waste collection completed",
@@ -360,8 +367,7 @@ router.patch("/requests/:id/finalize-fee", async (req, res) => {
     request.status = "AWAITING_PAYMENT";
     await request.save();
 
-    const Notification = (await import("../models/Notification.js")).default;
-    await Notification.create({
+    await createNotificationSafely({
       recipient: String(request.customer),
       recipientRole: "CUSTOMER",
       title: "Final collection fee ready",
@@ -539,8 +545,7 @@ router.patch("/requests/:id/recycling", async (req, res) => {
     if (allProcessed && request.status !== "COMPLETED") {
       request.status = "COMPLETED";
       await request.save();
-      const Notification = (await import("../models/Notification.js")).default;
-      await Notification.create({
+      await createNotificationSafely({
         recipient: String(request.customer),
         recipientRole: "CUSTOMER",
         title: "Waste recycling completed",
