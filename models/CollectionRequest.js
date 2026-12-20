@@ -165,22 +165,6 @@ const collectionRequestSchema = new mongoose.Schema(
       default: "REQUESTED",
     },
 
-    status: {
-      type: String,
-      enum: [
-        "REQUESTED",
-        "APPROVED",
-        "REJECTED",
-        "SCHEDULED",
-        "COLLECTED",
-        "AWAITING_PAYMENT",
-        "PAID",
-        "COMPLETED",
-        "CANCELLED",
-      ],
-      default: "REQUESTED",
-    },
-
     statusHistory: {
       type: [
         new mongoose.Schema(
