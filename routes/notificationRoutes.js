@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
 import verifyToken from "../middlewares/verifyToken.js";
 import verifyRole from "../middlewares/verifyRole.js";
@@ -6,8 +7,23 @@ import Notification from "../models/Notification.js";
 
 const router = express.Router();
 
+// Keep notification polling separate from the general API rate limit.
+const notificationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (req, res) => {
+    return res.status(429).json({
+      success: false,
+      message: "Too many notification requests. Please wait a moment and try again.",
+    });
+  },
+});
+
 // Notifications are private and available to all three authenticated roles.
 router.use(
+  notificationLimiter,
   verifyToken,
   verifyRole("ADMIN", "OPERATOR", "CUSTOMER")
 );
