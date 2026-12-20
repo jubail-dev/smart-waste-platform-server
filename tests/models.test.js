@@ -11,17 +11,17 @@ import RecyclingRecord from "../models/RecyclingRecord.js";
 import StripeWebhookEvent from "../models/StripeWebhookEvent.js";
 import WasteCategory from "../models/WasteCategory.js";
 
-test("CollectionArea requires its main fields", () => {
+test("CollectionArea requires its main fields", async () => {
   const area = new CollectionArea({});
-  const error = area.validateSync();
-
-  assert.ok(error);
-  assert.ok(error.errors.areaName);
-  assert.ok(error.errors.cityOrDistrict);
-  assert.ok(error.errors.description);
+  await assert.rejects(area.validate(), (error) => {
+    assert.ok(error.errors.areaName);
+    assert.ok(error.errors.cityOrDistrict);
+    assert.ok(error.errors.description);
+    return true;
+  });
 });
 
-test("CollectionArea trims text and defaults to active", () => {
+test("CollectionArea trims text and defaults to active", async () => {
   const area = new CollectionArea({
     areaName: "  Savar  ",
     cityOrDistrict: "  Dhaka  ",
@@ -32,10 +32,10 @@ test("CollectionArea trims text and defaults to active", () => {
   assert.equal(area.cityOrDistrict, "Dhaka");
   assert.equal(area.description, "Collection area");
   assert.equal(area.isActive, true);
-  assert.equal(area.validateSync(), undefined);
+  await area.validate();
 });
 
-test("WasteCategory rejects a negative price", () => {
+test("WasteCategory rejects a negative price", async () => {
   const category = new WasteCategory({
     name: "Plastic",
     description: "Plastic waste",
@@ -43,10 +43,10 @@ test("WasteCategory rejects a negative price", () => {
     pricePerKg: -1,
   });
 
-  assert.ok(category.validateSync()?.errors.pricePerKg);
+  await assert.rejects(category.validate(), (error) => Boolean(error.errors.pricePerKg));
 });
 
-test("WasteCategory allows no more than 20 accepted waste examples", () => {
+test("WasteCategory allows no more than 20 accepted waste examples", async () => {
   const category = new WasteCategory({
     name: "Paper",
     description: "Paper waste",
@@ -55,10 +55,10 @@ test("WasteCategory allows no more than 20 accepted waste examples", () => {
     acceptedWasteExamples: Array.from({ length: 21 }, (_, index) => `Item ${index}`),
   });
 
-  assert.ok(category.validateSync()?.errors.acceptedWasteExamples);
+  await assert.rejects(category.validate(), (error) => Boolean(error.errors.acceptedWasteExamples));
 });
 
-test("WasteCategory defaults to active with an empty examples list", () => {
+test("WasteCategory defaults to active with an empty examples list", async () => {
   const category = new WasteCategory({
     name: "Metal",
     description: "Metal waste",
@@ -68,10 +68,10 @@ test("WasteCategory defaults to active with an empty examples list", () => {
 
   assert.equal(category.isActive, true);
   assert.deepEqual(category.acceptedWasteExamples, []);
-  assert.equal(category.validateSync(), undefined);
+  await category.validate();
 });
 
-test("CollectionRequest rejects an unsupported status", () => {
+test("CollectionRequest rejects an unsupported status", async () => {
   const request = new CollectionRequest({
     requestNumber: "SWR-TEST-001",
     customer: "customer@example.com",
@@ -90,10 +90,10 @@ test("CollectionRequest rejects an unsupported status", () => {
     status: "UNKNOWN",
   });
 
-  assert.ok(request.validateSync()?.errors.status);
+  await assert.rejects(request.validate(), (error) => Boolean(error.errors.status));
 });
 
-test("CollectionRequest requires at least one waste item", () => {
+test("CollectionRequest requires at least one waste item", async () => {
   const request = new CollectionRequest({
     requestNumber: "SWR-TEST-002",
     customer: "customer@example.com",
@@ -106,10 +106,10 @@ test("CollectionRequest requires at least one waste item", () => {
     estimatedFee: 0,
   });
 
-  assert.ok(request.validateSync()?.errors.items);
+  await assert.rejects(request.validate(), (error) => Boolean(error.errors.items));
 });
 
-test("Notification rejects an unsupported recipient role", () => {
+test("Notification rejects an unsupported recipient role", async () => {
   const notification = new Notification({
     recipient: "customer@example.com",
     recipientRole: "GUEST",
@@ -117,10 +117,10 @@ test("Notification rejects an unsupported recipient role", () => {
     message: "Test notification",
   });
 
-  assert.ok(notification.validateSync()?.errors.recipientRole);
+  await assert.rejects(notification.validate(), (error) => Boolean(error.errors.recipientRole));
 });
 
-test("Notification defaults to SYSTEM and unread", () => {
+test("Notification defaults to SYSTEM and unread", async () => {
   const notification = new Notification({
     recipient: "customer@example.com",
     recipientRole: "CUSTOMER",
@@ -130,20 +130,20 @@ test("Notification defaults to SYSTEM and unread", () => {
 
   assert.equal(notification.type, "SYSTEM");
   assert.equal(notification.isRead, false);
-  assert.equal(notification.validateSync(), undefined);
+  await notification.validate();
 });
 
-test("Payment rejects a negative amount", () => {
+test("Payment rejects a negative amount", async () => {
   const payment = new Payment({
     collectionRequest: new mongoose.Types.ObjectId(),
     customer: "customer@example.com",
     amount: -10,
   });
 
-  assert.ok(payment.validateSync()?.errors.amount);
+  await assert.rejects(payment.validate(), (error) => Boolean(error.errors.amount));
 });
 
-test("Payment defaults to BDT and UNPAID", () => {
+test("Payment defaults to BDT and UNPAID", async () => {
   const payment = new Payment({
     collectionRequest: new mongoose.Types.ObjectId(),
     customer: "customer@example.com",
@@ -152,29 +152,29 @@ test("Payment defaults to BDT and UNPAID", () => {
 
   assert.equal(payment.currency, "bdt");
   assert.equal(payment.status, "UNPAID");
-  assert.equal(payment.validateSync(), undefined);
+  await payment.validate();
 });
 
-test("RecyclingCenter requires its name and city", () => {
+test("RecyclingCenter requires its name and city", async () => {
   const center = new RecyclingCenter({});
-  const error = center.validateSync();
-
-  assert.ok(error);
-  assert.ok(error.errors.centerName);
-  assert.ok(error.errors.cityOrDistrict);
+  await assert.rejects(center.validate(), (error) => {
+    assert.ok(error.errors.centerName);
+    assert.ok(error.errors.cityOrDistrict);
+    return true;
+  });
 });
 
-test("RecyclingCenter applies its active default", () => {
+test("RecyclingCenter applies its active default", async () => {
   const center = new RecyclingCenter({
     centerName: "Savar Recycling Center",
     cityOrDistrict: "Dhaka",
   });
 
   assert.equal(center.isActive, true);
-  assert.equal(center.validateSync(), undefined);
+  await center.validate();
 });
 
-test("RecyclingRecord rejects negative actual weight", () => {
+test("RecyclingRecord rejects negative actual weight", async () => {
   const record = new RecyclingRecord({
     collectionRequest: new mongoose.Types.ObjectId(),
     wasteCategory: new mongoose.Types.ObjectId(),
@@ -184,10 +184,10 @@ test("RecyclingRecord rejects negative actual weight", () => {
     nonRecyclableWeightKg: 1,
   });
 
-  assert.ok(record.validateSync()?.errors.actualWeightKg);
+  await assert.rejects(record.validate(), (error) => Boolean(error.errors.actualWeightKg));
 });
 
-test("RecyclingRecord defaults to pending", () => {
+test("RecyclingRecord defaults to pending", async () => {
   const record = new RecyclingRecord({
     collectionRequest: new mongoose.Types.ObjectId(),
     wasteCategory: new mongoose.Types.ObjectId(),
@@ -198,14 +198,14 @@ test("RecyclingRecord defaults to pending", () => {
   });
 
   assert.equal(record.processingStatus, "PENDING");
-  assert.equal(record.validateSync(), undefined);
+  await record.validate();
 });
 
-test("StripeWebhookEvent requires event ID and event type", () => {
+test("StripeWebhookEvent requires event ID and event type", async () => {
   const event = new StripeWebhookEvent({});
-  const error = event.validateSync();
-
-  assert.ok(error);
-  assert.ok(error.errors.eventId);
-  assert.ok(error.errors.eventType);
+  await assert.rejects(event.validate(), (error) => {
+    assert.ok(error.errors.eventId);
+    assert.ok(error.errors.eventType);
+    return true;
+  });
 });
