@@ -141,6 +141,43 @@ test("verifyRole blocks a Customer from Operator-only routes", async (t) => {
   assert.equal(nextCalled, false);
 });
 
+test("verifyRole allows an Operator to access Operator-only routes", async (t) => {
+  t.mock.method(mongoose.connection, "collection", () => ({
+    findOne: async () => ({ role: "OPERATOR", isActive: true }),
+  }));
+
+  const req = { user: { id: "operator-test-id" } };
+  const res = createResponse();
+  let nextCalled = false;
+
+  await verifyRole("OPERATOR")(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(req.user.role, "OPERATOR");
+  assert.equal(res.statusCode, null);
+});
+
+test("verifyRole blocks an Admin from Operator-only routes", async (t) => {
+  t.mock.method(mongoose.connection, "collection", () => ({
+    findOne: async () => ({ role: "ADMIN", isActive: true }),
+  }));
+
+  const req = { user: { id: "admin-test-id" } };
+  const res = createResponse();
+  let nextCalled = false;
+
+  await verifyRole("OPERATOR")(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.success, false);
+  assert.match(res.body.message, /permission/i);
+  assert.equal(nextCalled, false);
+});
+
 test("verifyRole blocks a deactivated account", async (t) => {
   t.mock.method(mongoose.connection, "collection", () => ({
     findOne: async () => ({ role: "ADMIN", isActive: false }),
