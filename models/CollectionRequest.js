@@ -212,7 +212,7 @@ const collectionRequestSchema = new mongoose.Schema(
   }
 );
 
-collectionRequestSchema.pre("save", function (next) {
+collectionRequestSchema.pre("save", function () {
   if (this.isNew) {
     if (!this.statusHistory.length) {
       this.statusHistory.push({
@@ -229,7 +229,6 @@ collectionRequestSchema.pre("save", function (next) {
     });
   }
 
-  next();
 });
 
 const CollectionRequest = mongoose.model(
