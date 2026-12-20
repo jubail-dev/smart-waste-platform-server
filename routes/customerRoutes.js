@@ -21,22 +21,27 @@ const createNotificationsSafely = async (notifications) => {
 };
 
 const getActiveAdminNotifications = async ({ title, message, relatedRequest }) => {
-  const admins = await mongoose.connection
-    .collection("user")
-    .find(
-      { role: "ADMIN", isActive: { $ne: false } },
-      { projection: { _id: 1 } }
-    )
-    .toArray();
+  try {
+    const admins = await mongoose.connection
+      .collection("user")
+      .find(
+        { role: "ADMIN", isActive: { $ne: false } },
+        { projection: { _id: 1 } }
+      )
+      .toArray();
 
-  return admins.map((admin) => ({
-    recipient: String(admin._id),
-    recipientRole: "ADMIN",
-    title,
-    message,
-    type: "REQUEST",
-    relatedRequest,
-  }));
+    return admins.map((admin) => ({
+      recipient: String(admin._id),
+      recipientRole: "ADMIN",
+      title,
+      message,
+      type: "REQUEST",
+      relatedRequest,
+    }));
+  } catch (error) {
+    console.error("Admin notification recipients could not be loaded:", error);
+    return [];
+  }
 };
 
 const router = express.Router();
