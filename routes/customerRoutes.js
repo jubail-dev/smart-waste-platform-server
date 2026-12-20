@@ -387,27 +387,40 @@ router.patch("/requests/:id/cancel", async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid collection request ID." });
     }
 
+    const existingRequest = await CollectionRequest.findOne({
+      _id: id,
+      customer: req.user.id,
+    }).select("status").lean();
+
+    if (!existingRequest) {
+      return res.status(404).json({ success: false, message: "Collection request not found." });
+    }
+
+    if (!["REQUESTED", "APPROVED", "SCHEDULED"].includes(existingRequest.status)) {
+      return res.status(409).json({ success: false, message: "This request can no longer be cancelled." });
+    }
+
     const cancelledRequest = await CollectionRequest.findOneAndUpdate(
       {
         _id: id,
         customer: req.user.id,
-        status: { $in: ["REQUESTED", "APPROVED", "SCHEDULED"] },
+        status: existingRequest.status,
       },
-      { $set: { status: "CANCELLED" } },
+      {
+        $set: { status: "CANCELLED" },
+        $push: {
+          statusHistory: {
+            status: "CANCELLED",
+            changedAt: new Date(),
+            note: "Cancelled by customer",
+          },
+        },
+      },
       { new: true, runValidators: true }
-    ).select("requestNumber status paymentStatus updatedAt").lean();
+    ).select("requestNumber status paymentStatus updatedAt statusHistory").lean();
 
     if (!cancelledRequest) {
-      const existingRequest = await CollectionRequest.findOne({
-        _id: id,
-        customer: req.user.id,
-      }).select("status").lean();
-
-      if (!existingRequest) {
-        return res.status(404).json({ success: false, message: "Collection request not found." });
-      }
-
-      return res.status(409).json({ success: false, message: "This request can no longer be cancelled." });
+      return res.status(409).json({ success: false, message: "This request status changed. Refresh and try again." });
     }
 
     return res.status(200).json({
