@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import Payment from "../models/Payment.js";
 import CollectionRequest from "../models/CollectionRequest.js";
 import StripeWebhookEvent from "../models/StripeWebhookEvent.js";
+import Notification from "../models/Notification.js";
 
 const router = express.Router();
 
@@ -107,6 +108,20 @@ router.post(
               collectionRequest.paymentStatus = "PAID";
               collectionRequest.status = "PAID";
               await collectionRequest.save({ session });
+
+              await Notification.create(
+                [
+                  {
+                    recipient: String(collectionRequest.customer),
+                    recipientRole: "CUSTOMER",
+                    title: "Payment completed successfully",
+                    message: `Your payment of ৳${payment.amount.toFixed(2)} for request ${collectionRequest.requestNumber} has been verified and received.`,
+                    type: "PAYMENT",
+                    relatedRequest: collectionRequest._id,
+                  },
+                ],
+                { session }
+              );
             }
           }
         } else if (
