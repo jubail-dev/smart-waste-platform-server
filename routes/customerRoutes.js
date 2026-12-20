@@ -9,6 +9,35 @@ import Payment from "../models/Payment.js";
 import WasteCategory from "../models/WasteCategory.js";
 import CollectionArea from "../models/CollectionArea.js";
 import RecyclingRecord from "../models/RecyclingRecord.js";
+import Notification from "../models/Notification.js";
+
+const createNotificationsSafely = async (notifications) => {
+  if (!notifications.length) return;
+  try {
+    await Notification.insertMany(notifications);
+  } catch (error) {
+    console.error("Notification creation failed:", error);
+  }
+};
+
+const getActiveAdminNotifications = async ({ title, message, relatedRequest }) => {
+  const admins = await mongoose.connection
+    .collection("user")
+    .find(
+      { role: "ADMIN", isActive: { $ne: false } },
+      { projection: { _id: 1 } }
+    )
+    .toArray();
+
+  return admins.map((admin) => ({
+    recipient: String(admin._id),
+    recipientRole: "ADMIN",
+    title,
+    message,
+    type: "REQUEST",
+    relatedRequest,
+  }));
+};
 
 const router = express.Router();
 
@@ -390,7 +419,7 @@ router.patch("/requests/:id/cancel", async (req, res) => {
     const existingRequest = await CollectionRequest.findOne({
       _id: id,
       customer: req.user.id,
-    }).select("status").lean();
+    }).select("status requestNumber assignedOperator").lean();
 
     if (!existingRequest) {
       return res.status(404).json({ success: false, message: "Collection request not found." });
@@ -422,6 +451,25 @@ router.patch("/requests/:id/cancel", async (req, res) => {
     if (!cancelledRequest) {
       return res.status(409).json({ success: false, message: "This request status changed. Refresh and try again." });
     }
+
+    const cancellationNotifications = await getActiveAdminNotifications({
+      title: "Customer cancelled a collection request",
+      message: `Request ${cancelledRequest.requestNumber} was cancelled by its customer.`,
+      relatedRequest: cancelledRequest._id,
+    });
+
+    if (existingRequest.assignedOperator) {
+      cancellationNotifications.push({
+        recipient: String(existingRequest.assignedOperator),
+        recipientRole: "OPERATOR",
+        title: "Assigned collection request cancelled",
+        message: `Request ${cancelledRequest.requestNumber} was cancelled by its customer and is no longer assigned to you.`,
+        type: "REQUEST",
+        relatedRequest: cancelledRequest._id,
+      });
+    }
+
+    await createNotificationsSafely(cancellationNotifications);
 
     return res.status(200).json({
       success: true,
@@ -593,6 +641,13 @@ router.post("/requests", async (req, res) => {
       status: "REQUESTED",
       paymentStatus: "UNPAID",
     });
+
+    const requestNotifications = await getActiveAdminNotifications({
+      title: "New waste collection request",
+      message: `A new collection request ${collectionRequest.requestNumber} has been submitted and is waiting for review.`,
+      relatedRequest: collectionRequest._id,
+    });
+    await createNotificationsSafely(requestNotifications);
 
     return res.status(201).json({
       success: true,
