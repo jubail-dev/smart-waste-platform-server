@@ -109,19 +109,23 @@ router.post(
               collectionRequest.status = "PAID";
               await collectionRequest.save({ session });
 
-              await Notification.create(
-                [
-                  {
-                    recipient: String(collectionRequest.customer),
-                    recipientRole: "CUSTOMER",
-                    title: "Payment completed successfully",
-                    message: `Your payment of ৳${payment.amount.toFixed(2)} for request ${collectionRequest.requestNumber} has been verified and received.`,
-                    type: "PAYMENT",
-                    relatedRequest: collectionRequest._id,
-                  },
-                ],
-                { session }
-              );
+              try {
+                await Notification.create(
+                  [
+                    {
+                      recipient: String(collectionRequest.customer),
+                      recipientRole: "CUSTOMER",
+                      title: "Payment completed successfully",
+                      message: `Your payment of ৳${payment.amount.toFixed(2)} for request ${collectionRequest.requestNumber} has been verified and received.`,
+                      type: "PAYMENT",
+                      relatedRequest: collectionRequest._id,
+                    },
+                  ],
+                  { session }
+                );
+              } catch (notificationError) {
+                console.error("Payment notification creation failed:", notificationError);
+              }
             }
           }
         } else if (
