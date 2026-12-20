@@ -165,6 +165,58 @@ const collectionRequestSchema = new mongoose.Schema(
       default: "REQUESTED",
     },
 
+    status: {
+      type: String,
+      enum: [
+        "REQUESTED",
+        "APPROVED",
+        "REJECTED",
+        "SCHEDULED",
+        "COLLECTED",
+        "AWAITING_PAYMENT",
+        "PAID",
+        "COMPLETED",
+        "CANCELLED",
+      ],
+      default: "REQUESTED",
+    },
+
+    statusHistory: {
+      type: [
+        new mongoose.Schema(
+          {
+            status: {
+              type: String,
+              enum: [
+                "REQUESTED",
+                "APPROVED",
+                "REJECTED",
+                "SCHEDULED",
+                "COLLECTED",
+                "AWAITING_PAYMENT",
+                "PAID",
+                "COMPLETED",
+                "CANCELLED",
+              ],
+              required: true,
+            },
+            changedAt: {
+              type: Date,
+              default: Date.now,
+              required: true,
+            },
+            note: {
+              type: String,
+              trim: true,
+              default: "",
+            },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+
     paymentStatus: {
       type: String,
       enum: ["UNPAID", "PENDING", "PAID", "FAILED"],
@@ -175,6 +227,26 @@ const collectionRequestSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+collectionRequestSchema.pre("save", function (next) {
+  if (this.isNew) {
+    if (!this.statusHistory.length) {
+      this.statusHistory.push({
+        status: this.status,
+        changedAt: this.createdAt || new Date(),
+        note: "Collection request submitted",
+      });
+    }
+  } else if (this.isModified("status")) {
+    this.statusHistory.push({
+      status: this.status,
+      changedAt: new Date(),
+      note: "Request status updated",
+    });
+  }
+
+  next();
+});
 
 const CollectionRequest = mongoose.model(
   "CollectionRequest",
