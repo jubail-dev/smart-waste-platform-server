@@ -202,17 +202,15 @@ const normalizeAcceptedWasteExamples = (value) => {
   if (!Array.isArray(value) || value.length > 20) return { valid: false };
 
   const values = [];
-  const seen = new Set();
   for (const example of value) {
     if (typeof example !== "string" || !example.trim() || example.trim().length > 60) {
       return { valid: false };
     }
     const normalized = example.trim();
-    const key = normalized.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      values.push(normalized);
-    }
+    const alreadyAdded = values.some(
+      (existing) => existing.toLowerCase() === normalized.toLowerCase()
+    );
+    if (!alreadyAdded) values.push(normalized);
   }
 
   return { valid: true, values };
