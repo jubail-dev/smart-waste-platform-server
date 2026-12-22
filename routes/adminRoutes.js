@@ -137,13 +137,20 @@ router.get("/dashboard", async (req, res) => {
         { $sort: { _id: 1 } },
       ]).toArray(),
       requests.aggregate([
+        { $match: { status: { $in: ["COLLECTED", "AWAITING_PAYMENT", "PAID", "COMPLETED"] } } },
         { $unwind: "$items" },
+        { $match: { "items.actualWeightKg": { $gt: 0 } } },
         { $group: {
           _id: "$items.categoryName",
-          weight: { $sum: { $ifNull: ["$items.actualWeightKg", "$items.estimatedWeightKg"] } },
+          weight: { $sum: "$items.actualWeightKg" },
           count: { $sum: 1 },
         } },
-        { $sort: { weight: -1 } },
+        { $project: {
+          _id: 1,
+          weight: { $round: ["$weight", 2] },
+          count: 1,
+        } },
+        { $sort: { weight: -1, _id: 1 } },
         { $limit: 8 },
       ]).toArray(),
       requests.aggregate([
