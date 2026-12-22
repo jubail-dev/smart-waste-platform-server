@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import mongoose from "mongoose";
+import { connectDatabase } from "./db/connect.js";
 import app from "./app.js";
 
 dotenv.config();
@@ -13,7 +13,7 @@ const startServer = async () => {
       throw new Error("MONGODB_URI is missing from .env file");
     }
 
-    await mongoose.connect(process.env.MONGODB_URI);
+    await connectDatabase();
 
     console.log("MongoDB connected successfully!");
 

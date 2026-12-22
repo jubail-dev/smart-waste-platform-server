@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 
+import { connectDatabase } from "./db/connect.js";
 import verifyToken from "./middlewares/verifyToken.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
@@ -18,6 +19,10 @@ dotenv.config();
 
 const app = express();
 
+// Trust only Vercel's single edge proxy so express-rate-limit identifies clients
+// from X-Forwarded-For without allowing clients to spoof their own IP.
+app.set("trust proxy", 1);
+
 // Security middleware
 app.use(helmet());
 
@@ -28,6 +33,22 @@ app.use(
     credentials: true,
   })
 );
+
+// Ensure MongoDB is ready before any DB-backed API route, including the Stripe
+// webhook. Mounted on /api only so GET / stays a DB-free health check, and before
+// express.json() so the webhook still receives the unparsed raw body.
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDatabase();
+    return next();
+  } catch (error) {
+    console.error("Database connection failed:", error.message);
+    return res.status(503).json({
+      success: false,
+      message: "Database is temporarily unavailable. Please try again shortly.",
+    });
+  }
+});
 
 // Stripe requires the unparsed raw request body to verify webhook signatures.
 app.use("/api/stripe", stripeWebhookRoutes);
