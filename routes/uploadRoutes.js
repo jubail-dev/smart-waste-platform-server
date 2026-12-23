@@ -85,9 +85,14 @@ const uploadImage = (folder, persistProfile = false) => async (req, res) => {
       if (mongoose.isValidObjectId(req.user.id)) {
         idConditions.unshift({ _id: new mongoose.Types.ObjectId(req.user.id) });
       }
+      const userFilter = { $or: idConditions };
+      const previousUser = await userCollection.findOne(
+        userFilter,
+        { projection: { imagePublicId: 1 } }
+      );
 
       const user = await userCollection.findOneAndUpdate(
-        { $or: idConditions },
+        userFilter,
         { $set: { image: result.secure_url, imagePublicId: result.public_id, updatedAt: new Date() } },
         { returnDocument: "after", projection: { name: 1, email: 1, image: 1, role: 1 } }
       );
@@ -95,6 +100,15 @@ const uploadImage = (folder, persistProfile = false) => async (req, res) => {
       if (!user) {
         await cloudinary.uploader.destroy(result.public_id);
         return res.status(404).json({ success: false, message: "User profile was not found." });
+      }
+
+      const oldPublicId = previousUser?.imagePublicId;
+      if (typeof oldPublicId === "string" && oldPublicId && oldPublicId !== result.public_id) {
+        try {
+          await cloudinary.uploader.destroy(oldPublicId);
+        } catch (cleanupError) {
+          console.error("Previous profile image cleanup failed:", cleanupError.message);
+        }
       }
     }
 

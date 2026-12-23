@@ -367,6 +367,15 @@ router.post("/areas", async (req, res) => {
     ) {
       return res.status(400).json({ success: false, message: "Please provide valid collection area information." });
     }
+    const existingArea = await CollectionArea.findOne({
+      areaName: { $regex: `^${areaName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+      cityOrDistrict: { $regex: `^${cityOrDistrict.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+    }).lean();
+
+    if (existingArea) {
+      return res.status(409).json({ success: false, message: "A collection area with this name and city already exists." });
+    }
+
     const area = await CollectionArea.create({
       areaName: areaName.trim(),
       cityOrDistrict: cityOrDistrict.trim(),
@@ -375,6 +384,9 @@ router.post("/areas", async (req, res) => {
     });
     return res.status(201).json({ success: true, message: "Collection area created successfully.", data: area });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: "A collection area with this name and city already exists." });
+    }
     console.error("Create area error:", error);
     return res.status(500).json({ success: false, message: "Failed to create collection area." });
   }
@@ -403,6 +415,21 @@ router.put("/areas/:id", async (req, res) => {
       if (typeof isActive !== "boolean") return res.status(400).json({ success: false, message: "Active status must be true or false." });
       updates.isActive = isActive;
     }
+    if (updates.areaName || updates.cityOrDistrict) {
+      const currentArea = await CollectionArea.findById(id).lean();
+      if (!currentArea) return res.status(404).json({ success: false, message: "Collection area not found." });
+      const nextName = updates.areaName || currentArea.areaName;
+      const nextCity = updates.cityOrDistrict || currentArea.cityOrDistrict;
+      const duplicate = await CollectionArea.findOne({
+        _id: { $ne: currentArea._id },
+        areaName: { $regex: `^${nextName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+        cityOrDistrict: { $regex: `^${nextCity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+      }).lean();
+      if (duplicate) {
+        return res.status(409).json({ success: false, message: "A collection area with this name and city already exists." });
+      }
+    }
+
     const area = await CollectionArea.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true });
     if (!area) return res.status(404).json({ success: false, message: "Collection area not found." });
     return res.status(200).json({ success: true, message: "Collection area updated successfully.", data: area });

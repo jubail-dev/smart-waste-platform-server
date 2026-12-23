@@ -110,4 +110,22 @@ app.use("/api/operator", operatorRoutes);
 // AI assistant routes
 app.use("/api/ai", aiRoutes);
 
+// Consistent JSON responses for unmatched API routes and unexpected errors.
+app.use("/api", (req, res) => {
+  return res.status(404).json({
+    success: false,
+    message: "API endpoint not found.",
+  });
+});
+
+app.use((error, req, res, next) => {
+  console.error("Unhandled API error:", error?.message || error);
+  if (res.headersSent) return next(error);
+
+  return res.status(500).json({
+    success: false,
+    message: "An unexpected server error occurred. Please try again.",
+  });
+});
+
 export default app;

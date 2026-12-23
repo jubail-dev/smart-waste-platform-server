@@ -454,7 +454,13 @@ router.patch("/requests/:id/recycling", async (req, res) => {
     if (!request) {
       return res.status(404).json({ success: false, message: "Assigned request not found." });
     }
-    if (!["PAID", "COMPLETED"].includes(request.status)) {
+    if (request.status === "COMPLETED") {
+      return res.status(409).json({
+        success: false,
+        message: "This collection is already completed. Its recycling records are read-only and cannot be modified.",
+      });
+    }
+    if (request.status !== "PAID") {
       return res.status(409).json({ success: false, message: "Recycling can only be recorded after payment is confirmed." });
     }
     if (items.length !== request.items.length) {
@@ -471,9 +477,16 @@ router.patch("/requests/:id/recycling", async (req, res) => {
       if (!Number.isFinite(recyclable) || !Number.isFinite(nonRecyclable) || recyclable < 0 || nonRecyclable < 0) {
         return res.status(400).json({ success: false, message: "Recycling weights must be valid non-negative numbers." });
       }
-      if (typeof entry.recyclingCenter !== "string" || !entry.recyclingCenter.trim() || entry.recyclingCenter.length > 200 ||
-          typeof entry.notes !== "string" || entry.notes.length > 1000) {
-        return res.status(400).json({ success: false, message: "Select an active recycling center and provide valid notes." });
+      const recyclingCenter = entry.recyclingCenter === undefined || entry.recyclingCenter === null
+        ? ""
+        : entry.recyclingCenter;
+      const notes = entry.notes === undefined || entry.notes === null ? "" : entry.notes;
+      if (typeof recyclingCenter !== "string" || recyclingCenter.length > 200 ||
+          typeof notes !== "string" || notes.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          message: "Select an active recycling center (if available) and provide valid notes.",
+        });
       }
       if (!["PENDING", "PROCESSED"].includes(entry.processingStatus)) {
         return res.status(400).json({ success: false, message: "Processing status must be PENDING or PROCESSED." });
@@ -481,19 +494,22 @@ router.patch("/requests/:id/recycling", async (req, res) => {
       submitted.set(entry.itemId, {
         recyclable,
         nonRecyclable,
-        recyclingCenter: entry.recyclingCenter.trim(),
-        notes: entry.notes.trim(),
+        recyclingCenter: recyclingCenter.trim(),
+        notes: notes.trim(),
         processingStatus: entry.processingStatus,
       });
     }
 
     const selectedCenterNames = [...submitted.values()]
       .map((value) => value.recyclingCenter)
+      .filter(Boolean)
       .filter((centerName, index, values) => values.indexOf(centerName) === index);
-    const activeCenters = await RecyclingCenter.find({
-      centerName: { $in: selectedCenterNames },
-      isActive: true,
-    }).select("centerName").lean();
+    const activeCenters = selectedCenterNames.length
+      ? await RecyclingCenter.find({
+          centerName: { $in: selectedCenterNames },
+          isActive: true,
+        }).select("centerName").lean()
+      : [];
     if (selectedCenterNames.some((centerName) => !activeCenters.some((center) => center.centerName === centerName))) {
       return res.status(400).json({
         success: false,

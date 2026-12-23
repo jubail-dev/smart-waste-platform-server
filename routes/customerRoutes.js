@@ -20,6 +20,28 @@ const createNotificationsSafely = async (notifications) => {
   }
 };
 
+const getOperatorSummaryById = async (operatorId) => {
+  if (!operatorId) return null;
+
+  const idConditions = [{ _id: String(operatorId) }];
+  if (mongoose.isValidObjectId(String(operatorId))) {
+    idConditions.unshift({ _id: new mongoose.Types.ObjectId(String(operatorId)) });
+  }
+
+  const operator = await mongoose.connection.collection("user").findOne(
+    { $or: idConditions, role: "OPERATOR" },
+    { projection: { name: 1, email: 1, phone: 1 } }
+  );
+
+  return operator
+    ? {
+        name: operator.name || "",
+        email: operator.email || "",
+        phone: operator.phone || "",
+      }
+    : null;
+};
+
 const getActiveAdminNotifications = async ({ title, message, relatedRequest }) => {
   try {
     const admins = await mongoose.connection
@@ -394,14 +416,17 @@ router.get("/requests/:id", async (req, res) => {
       });
     }
 
-    const recycling = await RecyclingRecord.find({
-      collectionRequest: collectionRequest._id,
-    }).sort({ createdAt: 1 }).lean();
+    const [recycling, assignedOperatorDetails] = await Promise.all([
+      RecyclingRecord.find({
+        collectionRequest: collectionRequest._id,
+      }).sort({ createdAt: 1 }).lean(),
+      getOperatorSummaryById(collectionRequest.assignedOperator),
+    ]);
 
     return res.status(200).json({
       success: true,
       message: "Collection request retrieved successfully.",
-      data: { ...collectionRequest, recycling },
+      data: { ...collectionRequest, assignedOperatorDetails, recycling },
     });
   } catch (error) {
     console.error("Customer request details error:", error);
@@ -529,10 +554,13 @@ router.post("/requests", async (req, res) => {
       });
     }
 
-    if (additionalInstructions.length > 1000) {
+    if (
+      typeof additionalInstructions !== "string" ||
+      additionalInstructions.length > 1000
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Additional instructions cannot exceed 1000 characters.",
+        message: "Additional instructions must be a string of 1000 characters or fewer.",
       });
     }
 
@@ -606,12 +634,43 @@ router.post("/requests", async (req, res) => {
         });
       }
 
-      const description = item.description?.trim() || "";
+      if (
+        item.description !== undefined &&
+        item.description !== null &&
+        typeof item.description !== "string"
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Item description must be a string.",
+        });
+      }
+
+      if (
+        item.wasteImage !== undefined &&
+        item.wasteImage !== null &&
+        typeof item.wasteImage !== "string"
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Waste image must be a string URL.",
+        });
+      }
+
+      const description = typeof item.description === "string" ? item.description.trim() : "";
 
       if (description.length > 500) {
         return res.status(400).json({
           success: false,
           message: "Item description cannot exceed 500 characters.",
+        });
+      }
+
+      const wasteImage = typeof item.wasteImage === "string" ? item.wasteImage.trim() : "";
+
+      if (wasteImage.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          message: "Waste image URL cannot exceed 1000 characters.",
         });
       }
 
@@ -624,7 +683,7 @@ router.post("/requests", async (req, res) => {
         pricePerKg: category.pricePerKg,
         estimatedWeightKg: weight,
         description,
-        wasteImage: item.wasteImage?.trim() || "",
+        wasteImage,
       });
     }
 
